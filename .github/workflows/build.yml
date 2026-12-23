@@ -71,7 +71,7 @@ jobs:
       # Release with both APKs. Later pushes at the same version leave that Release alone.
       # Only with the shared key, so a Release's APKs always install over the A15's copy.
       - name: Make a Release for a new version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.key.outputs.shared == 'yes'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.key.outputs.shared == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.names.outputs.version }}
