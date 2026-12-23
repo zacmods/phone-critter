@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sun peeking over a cloud, for the Fetcher's icon. The safe zone is the middle 66 of 108 units. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sun -->
+    <path
+        android:fillColor="#FFF2B33D"
+        android:pathData="M48,40 A12,12 0 1,1 47.99,40 Z" />
+    <!-- Cloud -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,70 C31,70 30,60 37,59 C37,51 47,49 51,55 C54,49 64,50 64,57 C71,56 74,63 70,67 C69,69 67,70 65,70 Z" />
+</vector>

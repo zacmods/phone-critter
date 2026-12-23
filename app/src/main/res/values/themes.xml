@@ -1,0 +1,8 @@
+<resources>
+    <!-- A see-through window with the phone's wallpaper behind it, the way home screen apps work.
+         The critter's sky is drawn on top unless "Use my wallpaper" is switched on. -->
+    <style name="Theme.Critter" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>

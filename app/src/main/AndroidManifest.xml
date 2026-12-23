@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Hard rule: the critter never gets internet access. If any library ever tries to
+         add the internet permission, this line strips it back out of the finished app. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+    <!-- Fetch: look up a contact's number when asked to call or text someone.
+         The user is asked the first time, and can say no. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Daily rituals: only if the owner switches on "Mention my first event". Reads today's events only. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
+    <!-- Fetch: find photos by date when asked. The user is asked the first time, and can say no.
+         Newer Android versions use READ_MEDIA_IMAGES; older ones use READ_EXTERNAL_STORAGE. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- Warnings: lets the critter show a notification when a message or caller smells off, so the
+         owner sees it in any app. Asked for only when "Warn me anywhere" is switched on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Listening: hearing the owner on the phone itself, only while the ask bar shows it's listening.
+         Asked for the first time the owner taps Speak or calls it with the assistant shortcut. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Fetch: hand a timer or alarm to the phone's clock app. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+    <!-- From 0.22: sending a text or starting a call the owner asked for, after saying it back and a
+         moment to cancel. Each is asked for the first time it's needed. A text that looks like it
+         carries a code or password is never sent this way (Hands.kt). -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- From 0.21: lets the owner allow the critter to turn Do Not Disturb and silent mode on and off.
+         Having notification access already covers it; this makes the critter show in the phone's
+         "Do Not Disturb access" list for owners who keep notification access off. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <!-- The Critter Fetcher helper (a separate, optional app) leaves a read-only report of weather and
+         headlines. Only apps signed with the same key may read it. The permission is defined here
+         as well as in the Fetcher, so it works whichever app is installed first. -->
+    <permission
+        android:name="com.critter.permission.READ_FETCHED"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.critter.permission.READ_FETCHED" />
+
+    <!-- From 0.25: a swipe down on the home screen pulls down the notification shade, as on Samsung's
+         home screen. An ordinary permission: nothing to grant, and it can't read notifications. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+
+    <!-- Lets the home screen see the phone's other apps so it can list and open them,
+         and see whether the Fetcher helper is installed. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="com.critter.fetcher" />
+        <!-- Talking: lets the critter find the phone's own speech voice. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Listening: lets the critter find the phone's speech recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Critter">
+
+        <!-- Brain speed test: lets the brain try the phone's graphics chip. These are parts of the
+             phone's own system, not downloads, and "required=false" means phones without them
+             can still install the critter; the brain just stays on the processor there. -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize">
+
+            <!-- Shows up as a normal app, so it can be tried without replacing the home screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Can also be chosen as the phone's home screen. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- Can also be chosen as the phone's assistant app. The assistant shortcut then
+                 opens the critter's ask bar from inside any app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Notifications: Android starts this only after the user switches on
+             "Notification access" for Critter in Settings. Only the system can connect to it. -->
+        <service
+            android:name=".CritterNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Calls: Android asks this about a caller before the phone rings, but only after the
+             user makes Critter the phone's call screening app. Only the system can connect to it. -->
+        <service
+            android:name=".CritterCallScreener"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A simple dog face for the app icon. The safe zone is the middle 66 of 108 units. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left ear -->
+    <path
+        android:fillColor="#FF9C6331"
+        android:pathData="M36,40 C28,44 26,58 30,68 C33,74 39,70 40,62 C41,54 42,46 36,40 Z" />
+    <!-- Right ear -->
+    <path
+        android:fillColor="#FF9C6331"
+        android:pathData="M72,40 C80,44 82,58 78,68 C75,74 69,70 68,62 C67,54 66,46 72,40 Z" />
+    <!-- Head -->
+    <path
+        android:fillColor="#FFD9A066"
+        android:pathData="M54,36 A20,20 0 1,1 53.99,36 Z" />
+    <!-- Eye patch -->
+    <path
+        android:fillColor="#FFB07A3F"
+        android:pathData="M61.5,47 A6,5.5 0 1,1 61.49,47 Z" />
+    <!-- Muzzle -->
+    <path
+        android:fillColor="#FFF6E3C6"
+        android:pathData="M54,57 A10,7 0 1,1 53.99,57 Z" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF3A2A20"
+        android:pathData="M46.5,50 A3,3 0 1,1 46.49,50 Z" />
+    <path
+        android:fillColor="#FF3A2A20"
+        android:pathData="M61.5,50 A3,3 0 1,1 61.49,50 Z" />
+    <!-- Nose -->
+    <path
+        android:fillColor="#FF3A2A20"
+        android:pathData="M54,58 A4,2.8 0 1,1 53.99,58 Z" />
+</vector>

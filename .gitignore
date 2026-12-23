@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Phone Critter: never in the repo
+/devcheck/.cache/
+/brain-training/data/
+/brain-training/output/
+/fetcher/build/
+*.litertlm
+*.task
+*.apk
