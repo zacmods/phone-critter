@@ -28,7 +28,8 @@ private const val MEMORY_TEXT_LIMIT = 4000
 /**
  * Everything the critter remembers: held-back notifications (from 0.9), the owner's routine
  * (from 0.10), what the owner told it to remember (from 0.18, Remember.kt), what it did for
- * its owner (from 0.21, Hands.kt), and requests to suggest again (from 0.25, Suggest.kt).
+ * its owner (from 0.21, Hands.kt), requests to suggest again (from 0.25, Suggest.kt), and people the
+ * owner asked to hear about (from 0.28, Ears.kt).
  */
 data class MemoryContents(
     val heldBack: List<BroughtItem> = emptyList(),
@@ -36,15 +37,21 @@ data class MemoryContents(
     val facts: List<Fact> = emptyList(),
     val deeds: List<Deed> = emptyList(),
     val asked: List<PastAsk> = emptyList(),
+    val watches: List<Watch> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = heldBack.isEmpty() && routine == RoutineMemory() && facts.isEmpty() && deeds.isEmpty() && asked.isEmpty()
+    val isEmpty: Boolean get() = heldBack.isEmpty() && routine == RoutineMemory() && facts.isEmpty() && deeds.isEmpty() && asked.isEmpty() &&
+        watches.isEmpty()
 }
 
 /** Thrown when memory can't be read: a damaged file, the wrong key, or a newer format. */
 class MemoryUnreadable(reason: String) : Exception(reason)
 
-/** 1: held-back notifications (0.9). 2: adds the routine (0.10). 3: owed greetings (0.11). 4: what it was told to remember (0.18). 5: what it did (0.21). 6: past requests, for suggestions (0.25). Older files are still read. */
-private const val FORMAT_VERSION = 6
+/**
+ * 1: held-back notifications (0.9). 2: adds the routine (0.10). 3: owed greetings (0.11). 4: what it was told to remember (0.18).
+ * 5: what it did (0.21). 6: past requests, for suggestions (0.25). 7: who held-back messages are from, and people to listen out for (0.28).
+ * Older files are still read.
+ */
+private const val FORMAT_VERSION = 7
 
 /** Turns the memory into bytes, in the app's own format. The newest held-back items are kept first. */
 fun encodeMemory(memory: MemoryContents): ByteArray {
@@ -63,6 +70,18 @@ fun encodeMemory(memory: MemoryContents): ByteArray {
             out.writeUTF(item.level.name)
             out.writeBoolean(item.smell != null)
             if (item.smell != null) out.writeUTF(item.smell.take(MEMORY_TEXT_LIMIT))
+        }
+        // From format 7, after all the held-back items: who each is from, and its last few messages.
+        for (item in held) {
+            out.writeUTF(item.sender.orEmpty().take(MEMORY_TEXT_LIMIT))
+            out.writeUTF(item.chat.orEmpty().take(MEMORY_TEXT_LIMIT))
+            val said = item.said.takeLast(SAID_LIMIT)
+            out.writeInt(said.size)
+            for (one in said) {
+                out.writeUTF(one.who.take(MEMORY_TEXT_LIMIT))
+                out.writeUTF(one.words.take(MEMORY_TEXT_LIMIT))
+                out.writeLong(one.at)
+            }
         }
         val routine = memory.routine
         out.writeInt(routine.nights.size)
@@ -97,6 +116,13 @@ fun encodeMemory(memory: MemoryContents): ByteArray {
             out.writeInt(ask.count)
             out.writeLong(ask.lastAt)
         }
+        val watches = memory.watches.takeLast(WATCHES_LIMIT)
+        out.writeInt(watches.size)
+        for (watch in watches) {
+            out.writeUTF(watch.who.take(WATCH_NAME_LIMIT))
+            out.writeBoolean(watch.always)
+            out.writeLong(watch.since)
+        }
     }
     return bytes.toByteArray()
 }
@@ -110,7 +136,7 @@ fun decodeMemory(bytes: ByteArray): MemoryContents {
             if (version < 1) throw MemoryUnreadable("it's damaged (version $version)")
             val count = input.readInt()
             if (count < 0 || count > MEMORY_HELD_LIMIT) throw MemoryUnreadable("it says it holds $count items")
-            val held = ArrayList<BroughtItem>(count)
+            var held = ArrayList<BroughtItem>(count)
             repeat(count) {
                 val key = input.readUTF()
                 val packageName = input.readUTF()
@@ -131,6 +157,17 @@ fun decodeMemory(bytes: ByteArray): MemoryContents {
                     held = true,
                     smell = smell,
                 )
+            }
+            if (version >= 7) {
+                held = ArrayList(held.map { item ->
+                    val sender = input.readUTF().ifEmpty { null }
+                    val chat = input.readUTF().ifEmpty { null }
+                    val saidCount = input.readInt()
+                    if (saidCount < 0 || saidCount > SAID_LIMIT) throw MemoryUnreadable("it says a message holds $saidCount parts")
+                    val said = List(saidCount) { Said(input.readUTF(), input.readUTF(), input.readLong()) }
+                    // A reply box doesn't survive a restart, so canReply stays false.
+                    item.copy(sender = sender, chat = chat, said = said)
+                })
             }
             var routine = RoutineMemory()
             if (version >= 2) {
@@ -167,8 +204,14 @@ fun decodeMemory(bytes: ByteArray): MemoryContents {
                 if (askedCount < 0 || askedCount > PAST_ASKS_LIMIT) throw MemoryUnreadable("it says it holds $askedCount past requests")
                 asked = List(askedCount) { PastAsk(input.readUTF(), input.readInt(), input.readLong()) }
             }
+            var watches = emptyList<Watch>()
+            if (version >= 7) {
+                val watchCount = input.readInt()
+                if (watchCount < 0 || watchCount > WATCHES_LIMIT) throw MemoryUnreadable("it says it listens out for $watchCount people")
+                watches = List(watchCount) { Watch(input.readUTF(), input.readBoolean(), input.readLong()) }
+            }
             if (input.read() != -1) throw MemoryUnreadable("it has extra bytes at the end")
-            return MemoryContents(held, routine, facts, deeds, asked)
+            return MemoryContents(held, routine, facts, deeds, asked, watches)
         }
     } catch (e: MemoryUnreadable) {
         throw e
@@ -249,6 +292,10 @@ fun describeMemory(memory: MemoryContents, critterName: String): String {
     if (memory.asked.isNotEmpty()) {
         val things = if (memory.asked.size == 1) "1 request" else "${memory.asked.size} requests"
         lines += "$critterName keeps $things you've made, to suggest as you type, below."
+    }
+    if (memory.watches.isNotEmpty()) {
+        val names = memory.watches.map { it.who }
+        lines += "$critterName is listening out for messages from ${shortList(names)}, as you asked. They're listed in Controls, under Notifications."
     }
     if (memory.routine != RoutineMemory()) {
         lines += describeRoutine(memory.routine)

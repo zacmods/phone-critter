@@ -26,6 +26,7 @@ The code is at https://github.com/zacmods/phone-critter (public: the connected a
 - **Signing.** With a repository secret `DEBUG_KEYSTORE_BASE64` (Zac's Android Studio `debug.keystore`, base64), the APKs are signed with his key and install over Android Studio builds. Without it, each run uses a new random key.
 - **Tags and Releases.** Claude's session can push branches but not tags (403). So the build makes them: the first successful build of a new versionName on main, signed with the shared key, makes tag `v<version>` and a Release with both APKs.
 - **Each version** is now one commit pushed to main; Zac downloads the APKs from its Release. Keep sending a zip too until he says otherwise.
+- **0.28 (Ears)** was the first version made this way (Dec 23, 2026). Zac chose Ears as the next capability, then said "continue as you see fit".
 
 What follows is the plan this section replaced, kept for the record.
 

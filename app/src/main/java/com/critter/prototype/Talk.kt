@@ -8,10 +8,10 @@ package com.critter.prototype
 
 /** How much the critter speaks aloud. More levels (a chatty one) can come once it has more to say. */
 enum class TalkLevel(val id: String, val label: String, val about: String) {
-    Silent("silent", "Silent", "It never speaks aloud."),
+    Silent("silent", "Silent", "It only speaks to answer you when you speak to it, and to tell you about someone you asked it to listen out for."),
     Important(
         "important", "When it matters",
-        "It speaks up when an app you marked Important has something new, and when a message smells off. Nothing else.",
+        "It also speaks up when an app you marked Important has something new, and when a message smells off. Nothing else.",
     ),
     ;
 
@@ -43,8 +43,10 @@ fun spokenArrival(item: BroughtItem, locked: Boolean, voice: Personality = Perso
     item.smell != null ->
         if (locked) "Careful. Something that just arrived smells off."
         else "Careful. Something from ${item.appLabel} smells off."
+    // From 0.28 a message from a person says who: "Dad texted!"
     item.level == NoticeLevel.Important ->
-        if (locked) importantSpoken(voice, null, null) else importantSpoken(voice, item.appLabel, item.title.take(40))
+        if (locked) importantSpoken(voice, null, null)
+        else personArrivalWords(item, voice) ?: importantSpoken(voice, item.appLabel, item.title.take(40))
     else -> null
 }
 

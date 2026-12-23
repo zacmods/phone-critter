@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Shown in the Controls panel, so it's easy to tell which build is running. */
-const val PROTOTYPE_VERSION = "0.27.5"
+const val PROTOTYPE_VERSION = "0.28"
 
 /** Goes up each time the Home button is pressed while the critter's screen is up (0.25). */
 object HomePress {
@@ -421,8 +421,15 @@ private fun AwakeScreen(
     LaunchedEffect(arrival?.id) {
         val news = arrival
         if (news != null && news.id != arrivalSeenAtStart) {
-            val kind = arrivalReaction(news.item)
-            if (brain.look == CritterLook.PlayArea || kind != Reaction.Joy) brain.excite(arrivalLine(news.item, brain.personality), kind)
+            if (news.watched) {
+                // Someone the owner asked to hear about (0.28): the face always comes up for that.
+                // The home screen only shows while the phone is unlocked, so it can name them.
+                val kind = if (news.item.smell != null) Reaction.Wary else Reaction.Alert
+                brain.excite(watchLine(news.item, locked = false, voice = brain.personality), kind)
+            } else {
+                val kind = arrivalReaction(news.item)
+                if (brain.look == CritterLook.PlayArea || kind != Reaction.Joy) brain.excite(arrivalLine(news.item, brain.personality), kind)
+            }
         }
     }
 

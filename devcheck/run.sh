@@ -34,7 +34,7 @@ LIB="$CACHE/kotlinc-$KOTLIN/lib"
 
 echo "== 1. Logic tests (pure Kotlin files only)"
 rm -rf "$CACHE/out_tests"
-"$K" "$SRC/FetchParser.kt" "$SRC/PhotoDates.kt" "$SRC/Logic.kt" "$SRC/Brought.kt" "$SRC/Guard.kt" \
+"$K" "$SRC/FetchParser.kt" "$SRC/PhotoDates.kt" "$SRC/Logic.kt" "$SRC/Brought.kt" "$SRC/Ears.kt" "$SRC/Guard.kt" \
   "$SRC/BrainTools.kt" "$SRC/Memory.kt" "$SRC/Routines.kt" "$SRC/News.kt" "$SRC/DogLook.kt" "$SRC/Warnings.kt" "$SRC/Talk.kt" "$SRC/FaceLook.kt" "$SRC/Visits.kt" "$SRC/MotionReading.kt" "$SRC/Remember.kt" "$SRC/Personality.kt" "$SRC/Hands.kt" "$SRC/VisitBody.kt" "$SRC/DogDrawing.kt" "$SRC/HomeLayout.kt" "$SRC/Suggest.kt" "$SRC/Pen.kt" "$SRC/Roam.kt" "$SRC/FormKit.kt" "$SRC/Forms.kt" "$SRC/FormsAbstract.kt" "$SRC/FormsAnimals1.kt" "$SRC/FormsAnimals2.kt" "$SRC/FormsAnimals3.kt" "$SRC/Readout.kt" "$HERE"/svgdraw/*.kt "$CONTRACT"/*.kt \
   "$HERE/TestFetch.kt" -d "$CACHE/out_tests"
 java -cp "$CACHE/out_tests:$LIB/kotlin-stdlib.jar" com.critter.prototype.TestFetchKt

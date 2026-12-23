@@ -25,6 +25,14 @@ data class BroughtItem(
     val level: NoticeLevel,
     val held: Boolean,
     val smell: String?,
+    /** Who it's from, when it's a message from a person (from 0.28, Ears.kt). */
+    val sender: String? = null,
+    /** The last few messages in it, when its app lists them (from 0.28). */
+    val said: List<Said> = emptyList(),
+    /** Its app offers a reply box on the notification, so the critter can answer it (from 0.28). */
+    val canReply: Boolean = false,
+    /** The group chat it's in, if any (from 0.28). */
+    val chat: String? = null,
 )
 
 /** Important first, held-back last, newest first within each. */
@@ -46,7 +54,8 @@ fun pileSummary(items: List<BroughtItem>): String? {
 
 /** What the critter says when something new arrives. */
 fun arrivalLine(item: BroughtItem, voice: Personality = Personality.Default): String =
-    arrivalWords(voice, item.appLabel, smellsOff = item.smell != null, important = item.level == NoticeLevel.Important)
+    personArrivalWords(item, voice)
+        ?: arrivalWords(voice, item.appLabel, smellsOff = item.smell != null, important = item.level == NoticeLevel.Important)
 
 private val linkPattern = Regex(
     """(?i)\b(?:https?://|www\.)[^\s<>"']+""" + // starts with http or www

@@ -4,10 +4,13 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -60,8 +63,11 @@ class CritterNotificationListener : NotificationListenerService() {
         }
 }
 
-/** Something new just arrived. [id] goes up each time, so the same item twice still counts as news. */
-data class Arrival(val id: Int, val item: BroughtItem)
+/**
+ * Something new just arrived. [id] goes up each time, so the same item twice still counts as news.
+ * [watched]: it's from someone the owner asked to hear about (0.28), so it's said even if held back.
+ */
+data class Arrival(val id: Int, val item: BroughtItem, val watched: Boolean = false)
 
 /**
  * The critter's pile: every notification it is currently holding for the user.
@@ -81,6 +87,9 @@ object NotificationShelf {
 
     /** What to open when the user taps an item. Android gives us this with the notification. */
     private val tapActions = HashMap<String, PendingIntent>()
+
+    /** The reply box on a message's notification, so the critter can answer it (0.28). */
+    private val replyActions = HashMap<String, Notification.Action>()
     private var listener: CritterNotificationListener? = null
     private var arrivals = 0
     private var appContext: Context? = null
@@ -119,6 +128,8 @@ object NotificationShelf {
         val held = pileState.value.filter { it.held }.map { it.key }.toSet()
         pileState.value = pileState.value.filter { !it.held }
         tapActions.keys.removeAll(held)
+        replyActions.keys.removeAll(held)
+        EarState.forget()
     }
 
     /** Privacy mode or deep sleep just started: it isn't looking any more, so its warnings come down. */
@@ -170,6 +181,7 @@ object NotificationShelf {
         val kept = pileState.value.filter { it.held }
         pileState.value = kept
         tapActions.keys.retainAll(kept.map { it.key }.toSet())
+        replyActions.keys.retainAll(kept.map { it.key }.toSet())
     }
 
     /** Rebuilds the pile from what is on the status bar right now. Held-back items are kept. */
@@ -178,6 +190,7 @@ object NotificationShelf {
         val kept = pileState.value.filter { it.held }
         pileState.value = kept
         tapActions.keys.retainAll(kept.map { it.key }.toSet())
+        replyActions.keys.retainAll(kept.map { it.key }.toSet())
         val prefs = CritterPrefs(service)
         if (prefs.deepSleep || prefs.privacyActive()) return
         for (sbn in service.currentNotifications()) posted(service, sbn, announce = false)
@@ -195,20 +208,55 @@ object NotificationShelf {
 
         val tap = sbn.notification?.contentIntent
         if (tap != null) tapActions[item.key] = tap
+        val replyBox = replyActionOf(sbn.notification)
+        if (replyBox != null && item.canReply) replyActions[item.key] = replyBox else replyActions.remove(item.key)
         setPile(sortBrought(pileState.value.filter { it.key != item.key } + item))
 
-        if (hold) {
-            service.cancelQuietly(item.key)
-        } else if (announce && (before == null || before.title != item.title || before.text != item.text)) {
+        // News: something new in it, and not just the owner's own reply showing up in the conversation.
+        val news = announce && (before == null || before.title != item.title || before.text != item.text) && !lastIsOwners(item)
+        // Someone the owner asked to hear about (0.28): told even when their app is held back.
+        val now = System.currentTimeMillis()
+        val watch = if (news) watchFor(MemoryVault.load(service).watches, item, now) else null
+        if (watch != null) MemoryVault.update(service) { it.copy(watches = afterFiring(it.watches, watch)) }
+
+        if (hold) service.cancelQuietly(item.key)
+        if (news && (!hold || watch != null)) {
             arrivals++
-            arrivalState.value = Arrival(arrivals, item)
+            arrivalState.value = Arrival(arrivals, item, watched = watch != null)
+            // "He" now means whoever just wrote, for a follow-up like "what did he say?"
+            EarState.heard(item.sender, now)
             // If it smells off, also warn where the owner is looking right now, which is
             // usually not the home screen. Only for real arrivals, never when the pile is rebuilt.
             scamWarning(item, prefs.name)?.let { WarningPost.post(service, it) }
-            // And says so aloud, if the owner's talk level asks for that (Talk.kt has the rules).
-            Voice.announce(service, item)
+            // And says so aloud: always for someone the owner asked about, otherwise if the
+            // owner's talk level asks for that (Talk.kt has the rules).
+            if (watch != null) Voice.announceWatched(service, item) else Voice.announce(service, item)
         }
     }
+
+    /**
+     * Answers a message with [words] through its notification's own reply box, as if the owner had
+     * typed them there (0.28). False when there's no reply box any more, or the app refused it.
+     */
+    fun reply(context: Context, key: String, words: String): Boolean {
+        val action = replyActions[key] ?: return false
+        return try {
+            val inputs = action.remoteInputs?.filter { it.allowFreeFormInput }?.toTypedArray()
+            if (inputs.isNullOrEmpty()) return false
+            val results = Bundle()
+            for (input in inputs) results.putCharSequence(input.resultKey, words)
+            val intent = Intent()
+            RemoteInput.addResultsToIntent(inputs, intent, results)
+            RemoteInput.setResultsSource(intent, RemoteInput.SOURCE_FREE_FORM_INPUT)
+            action.actionIntent.send(context, 0, intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** True while [key] still has a reply box the critter can use. */
+    fun canReplyTo(key: String): Boolean = replyActions.containsKey(key)
 
     /** The notification left the status bar. Held-back items stay, because the critter removed those itself. */
     fun removed(key: String) {
@@ -216,6 +264,7 @@ object NotificationShelf {
         if (item.held) return
         setPile(pileState.value.filter { it.key != key })
         tapActions.remove(key)
+        replyActions.remove(key)
     }
 
     /** Removes one item from the pile and from the status bar. */
@@ -224,6 +273,7 @@ object NotificationShelf {
         if (!item.held) listener?.cancelQuietly(key)
         setPile(pileState.value.filter { it.key != key })
         tapActions.remove(key)
+        replyActions.remove(key)
         // The owner has dealt with it, so its warning goes too. (When Android removes a message
         // because the owner opened it, the warning stays: that's when it matters most.)
         appContext?.let { WarningPost.cancel(it, SCAM_TAG, scamWarningId(key)) }
@@ -236,6 +286,7 @@ object NotificationShelf {
         }
         setPile(emptyList())
         tapActions.clear()
+        replyActions.clear()
     }
 
     /** Does what tapping the notification would have done, then clears it. */
@@ -279,6 +330,13 @@ object NotificationShelf {
             ?.toString()?.trim().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return null
 
+        // From 0.28: who it's from, and the last few messages, when it's a message from a person.
+        val said = readSaid(extras)
+        val isMessage = notification.category == Notification.CATEGORY_MESSAGE || said.isNotEmpty()
+        val sender = senderOf(title, said, isMessage)
+        val chatName = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()?.ifEmpty { null }
+        val group = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+
         val manager = context.packageManager
         val appLabel = try {
             manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
@@ -295,7 +353,39 @@ object NotificationShelf {
             level = levelFor(context, packageName),
             held = false,
             smell = smellTest(title, text),
+            sender = sender,
+            said = said,
+            canReply = sender != null && replyActionOf(notification) != null,
+            chat = if (group) chatName else null,
         )
+    }
+
+    /** The messages a chat app lists in its notification, oldest first. The owner's own have no sender. */
+    private fun readSaid(extras: Bundle): List<Said> {
+        try {
+            @Suppress("DEPRECATION")
+            val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+            @Suppress("DEPRECATION")
+            val me = (extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON)?.name
+                ?: extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME))?.toString()?.trim().orEmpty()
+            return Notification.MessagingStyle.Message.getMessagesFromBundleArray(bundles).mapNotNull { message ->
+                val words = message.text?.toString()?.trim().orEmpty()
+                if (words.isEmpty()) return@mapNotNull null
+                val who = message.senderPerson?.name?.toString()?.trim().orEmpty()
+                Said(if (who == me) "" else who, words, message.timestamp)
+            }.takeLast(SAID_LIMIT)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+    }
+
+    /** The reply box on a notification, if it has one that takes typed words. */
+    private fun replyActionOf(notification: Notification?): Notification.Action? {
+        val actions = notification?.actions ?: return null
+        val usable = actions.filter { action ->
+            action.actionIntent != null && action.remoteInputs?.any { it.allowFreeFormInput } == true
+        }
+        return usable.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY } ?: usable.firstOrNull()
     }
 }
 

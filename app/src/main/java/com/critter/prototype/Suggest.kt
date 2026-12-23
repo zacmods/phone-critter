@@ -57,6 +57,9 @@ val commonRequests: List<String> = listOf(
     "Turn the ringer on",
     "What's the weather",
     "What's the news",
+    "Any messages?",
+    "What did they say?",
+    "Let me know when …",
     "What did you do today?",
     "What can you do?",
     "Check my apps",
@@ -176,6 +179,8 @@ fun pastFormOf(asked: String): String? {
     val words = asked.trim().replace(Regex("""\s+"""), " ")
     if (words.isEmpty() || words.length > PAST_ASK_LENGTH_LIMIT) return null
     if (looksLikeSecret(words)) return null
+    // Requests about messages (0.28) are never kept: a reply's words are a text's words.
+    if (parseEarAsk(words) != null) return null
     val parsed = parseFetchDetailed(words)
     if (!parsed.sure) return null
     return when (parsed.request) {

@@ -1,6 +1,7 @@
 package com.critter.prototype
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -61,6 +62,8 @@ class FetchReply(
     val deed: String? = null,
     /** Said back first, with a moment to cancel (texts and calls). [say] is the read-back. */
     val sayFirst: SayFirst? = null,
+    /** A change to the people it listens out for (0.28), made on the main thread when the reply shows. */
+    val watchChange: ((List<Watch>) -> List<Watch>)? = null,
     /**
      * Something it finishes on its own (PhoneHands.kt): it does it, then says how it went. The ask
      * bar stays open to show that, because no other app's screen comes up to confirm it. Kept last,
@@ -69,7 +72,7 @@ class FetchReply(
     val doNow: (() -> Did)? = null,
 ) {
     private fun copy(say: String = this.say, options: List<FetchOption> = this.options, runNow: (() -> Boolean)? = this.runNow, note: String? = this.note) =
-        FetchReply(say, options, runNow, needsPermission, photos, openGuard, note, memoryChange, deed, sayFirst, doNow)
+        FetchReply(say, options, runNow, needsPermission, photos, openGuard, note, memoryChange, deed, sayFirst, watchChange, doNow)
 
     fun withNote(text: String) = copy(note = text)
 
@@ -360,6 +363,9 @@ private fun resolvePlain(context: Context, text: String, apps: List<AppTarget>, 
     parseFetch(text).let { about ->
         if (about == FetchRequest.WhatDidYouDo || about == FetchRequest.WhatCanYouDo) return resolveRequest(context, about, cleaned, apps)
     }
+    // From 0.28: messages from people ("what did he say?", "tell him sounds good", "let me know when
+    // Mom texts"). Before its memory of you, so "what did Dad say?" is about Dad's message.
+    parseEarAsk(text)?.let { ask -> return replyEar(context, ask, cleaned, apps) }
     parseMemoryAsk(text)?.let { ask ->
         val prefs = CritterPrefs(context)
         answerMemory(ask, facts, System.currentTimeMillis(), prefs.privacyActive(), prefs.name, voice)?.let { answer ->
@@ -641,4 +647,105 @@ private fun replyOpen(
         }
     }
     return null
+}
+
+// ---- Ears (0.28) ----
+
+private fun isLocked(context: Context): Boolean =
+    context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+
+/** Questions and requests about messages from people, answered from the pile (Ears.kt has the rules). */
+private fun replyEar(context: Context, ask: EarAsk, cleaned: String, apps: List<AppTarget>): FetchReply {
+    val now = System.currentTimeMillis()
+    val recent = EarState.recent
+    // Taking someone off the list works whatever else is going on.
+    if (ask is EarAsk.Unwatch) {
+        val who = whoIsMeant(ask.who, recent, now) ?: return FetchReply("Who should I stop listening out for?")
+        val had = removeWatch(MemoryVault.load(context).watches, who).second
+        return FetchReply(unwatchAck(who, had), watchChange = { removeWatch(it, who).first })
+    }
+    if (CritterPrefs(context).privacyActive()) return privacyReply("messages")
+    if (ask is EarAsk.CallBack) {
+        val who = whoIsMeant(ask.who, recent, now) ?: return FetchReply("Who should I call?")
+        EarState.heard(who, now)
+        return resolveRequest(context, FetchRequest.Call(who), cleaned, apps)
+    }
+    if (!isNotificationAccessOn(context)) {
+        return FetchReply("To hear about your messages, I need notification access. You can switch it on in Controls, under Notifications.")
+    }
+    val pile = NotificationShelf.pile.value
+    val locked = isLocked(context)
+    return when (ask) {
+        is EarAsk.WhatSaid -> {
+            val (say, item) = answerWhatSaid(pile, ask.who, recent, now, locked)
+            if (item == null) {
+                FetchReply(say)
+            } else {
+                EarState.heard(item.sender, now)
+                val name = item.sender ?: item.appLabel
+                FetchReply(say, options = listOf(FetchOption("Open it", item.appLabel, null, "Opened a message from $name") { NotificationShelf.open(context, item.key) }))
+            }
+        }
+        is EarAsk.AnyFrom -> {
+            val clock = java.text.SimpleDateFormat("h:mm a", Locale.getDefault())
+            val (say, who) = answerAnyFrom(pile, ask.who, recent, now, locked) { clock.format(java.util.Date(it)) }
+            EarState.heard(who, now)
+            FetchReply(say)
+        }
+        is EarAsk.Reply -> replyToPerson(context, ask.who, ask.words, pile, recent, now, cleaned, apps)
+        is EarAsk.ReplyTo -> {
+            val split = splitReply(ask.rest, pile)
+            if (split != null) replyToPerson(context, split.first, split.second, pile, recent, now, cleaned, apps)
+            else resolveRequest(context, FetchRequest.Message(ask.rest), cleaned, apps) // no message of theirs here: a text
+        }
+        is EarAsk.Watch -> {
+            val who = whoIsMeant(ask.who, recent, now) ?: return FetchReply("Who should I listen out for?")
+            FetchReply(watchAck(who, ask.always), watchChange = { addWatch(it, who, ask.always, System.currentTimeMillis()) })
+        }
+        is EarAsk.Unwatch, is EarAsk.CallBack -> FetchReply(ASK_WHAT) // handled above
+    }
+}
+
+/**
+ * Answers someone's message through its own reply box, after saying the words back with a moment to
+ * cancel. With no message of theirs to answer, it's a text instead, by the usual rules.
+ */
+private fun replyToPerson(
+    context: Context,
+    asked: String?,
+    words: String,
+    pile: List<BroughtItem>,
+    recent: Recent?,
+    now: Long,
+    cleaned: String,
+    apps: List<AppTarget>,
+): FetchReply {
+    val pronoun = asked != null && isPronoun(asked)
+    val who = whoIsMeant(asked, recent, now)
+    if (pronoun && who == null) return FetchReply("Who should I reply to?")
+    val item = messagesFrom(pile, who).firstOrNull { NotificationShelf.canReplyTo(it.key) }
+    if (item == null) {
+        if (who == null) return FetchReply("I don't have a message to reply to right now.")
+        EarState.heard(who, now)
+        return resolveRequest(context, FetchRequest.MessageTo(who, words), cleaned, apps)
+    }
+    val name = item.sender ?: who ?: item.appLabel
+    EarState.heard(name, now)
+    val open = FetchOption("Open the message from $name", item.appLabel, null, "Opened a message from $name") {
+        NotificationShelf.open(context, item.key)
+    }
+    if (gateReply(item, words) == Gate.LeaveToOwner) {
+        return FetchReply(if (item.smell != null) SMELLY_REPLY_CAUTION else SECRET_CAUTION, options = listOf(open))
+    }
+    return FetchReply(
+        readBackReply(name, item.appLabel, isTextingApp(item.packageName), words),
+        sayFirst = SayFirst("Send now", "Okay, not sent.") {
+            if (NotificationShelf.reply(context, item.key, words)) {
+                Did("Sent.", "Replied to $name")
+            } else {
+                NotificationShelf.open(context, item.key)
+                Did("It wouldn't send that way, so here's the message to answer yourself.")
+            }
+        },
+    )
 }

@@ -444,7 +444,7 @@ fun main() {
         val threw = try { block(); false } catch (e: MemoryUnreadable) { true }
         expect(name, threw, true)
     }
-    unreadable("memory: newer version") { decodeMemory(byteArrayOf(0, 0, 0, 6, 0, 0, 0, 0)) }
+    unreadable("memory: newer version") { decodeMemory(byteArrayOf(0, 0, 0, 8, 0, 0, 0, 0)) }
     unreadable("memory: cut short") { decodeMemory(encodeMemory(memory).copyOf(30)) }
     unreadable("memory: extra bytes") { decodeMemory(encodeMemory(memory) + byteArrayOf(1)) }
     unreadable("memory: nonsense") { decodeMemory(byteArrayOf(1, 2, 3)) }
@@ -1092,14 +1092,16 @@ fun main() {
     expect("gate: ordinary texts aren't secrets", ordinary.filter { looksLikeSecret(it) }, emptyList<String>())
     expect("gate: nothing it can do is marked never", Hand.entries.none { it.level == Level.Never }, true)
     expect("hands: only what's finished alone claims to be", Hand.entries.filter { it.finishesAlone }.toSet(),
-        setOf(Hand.Timer, Hand.Alarm, Hand.Music, Hand.Flashlight, Hand.Ringer, Hand.DoNotDisturb, Hand.Remember, Hand.Call, Hand.Text))
+        setOf(Hand.Timer, Hand.Alarm, Hand.Music, Hand.Flashlight, Hand.Ringer, Hand.DoNotDisturb, Hand.Remember, Hand.Call, Hand.Text,
+            Hand.Read, Hand.Reply))
     expect("say first: a text is read back word for word", readBackText("Dad", "I'm on my way"), "Texting Dad: \u201CI'm on my way\u201D")
     expect("say first: a call", readBackCall("Dad"), "Calling Dad.")
     expect("say first: there's time to cancel", SAY_FIRST_SECONDS >= 4, true)
     expect("say first: a read-back keeps its words in every voice", Personality.entries.map { inVoice(it, readBackText("Dad", "I'm on my way")) }.toSet().size, 1)
     expect("hands: what it can do", whatICanDo(),
         "On my own I can set timers, set alarms, play, pause and skip music, turn the flashlight on and off, silence the ringer, " +
-            "turn Do Not Disturb on and off, make calls, send texts and remember what you tell me. I can also open apps and settings, " +
+            "turn Do Not Disturb on and off, make calls, send texts, read your messages to you, answer them and remember what you tell me. " +
+            "I can also open apps and settings, " +
             "search the web, find photos by date and check your apps.")
 
     // The list of what it did.
@@ -1120,9 +1122,10 @@ fun main() {
     val withDeeds = withFacts.copy(deeds = did)
     expect("memory v5: round trip", decodeMemory(encodeMemory(withDeeds)), withDeeds)
     expect("memory v5: deeds alone aren't nothing", MemoryContents(deeds = did).isEmpty, false)
-    // A file saved by 0.18 to 0.20 (format 4) is the new format without the two lists at the end (0.25 added the second).
-    val v6 = encodeMemory(withFacts)
-    val v4 = v6.copyOf(v6.size - 8).also { it[3] = 4 }
+    // A file saved by 0.18 to 0.20 (format 4) is the new format without the three lists at the end (0.25 added the second, 0.28 the third).
+    // With no held-back items, format 7 adds nothing else.
+    val v7 = encodeMemory(withFacts)
+    val v4 = v7.copyOf(v7.size - 12).also { it[3] = 4 }
     expect("memory v4 still reads", decodeMemory(v4), withFacts)
     expect("memory: says it keeps the list", describeMemory(MemoryContents(deeds = did), "Rex"),
         "Rex isn't holding back any notifications.\nRex keeps a list of the last 3 things it did for you, below.")
@@ -1247,12 +1250,17 @@ fun main() {
     expect("suggest: case and spaces", sug("  TURN   on", past).first(), "Turn on the flashlight")
     for (c in commonRequests.filter { !it.endsWith("…") }) {
         val parsed = parseFetchDetailed(c)
-        expect("suggest: the rules understand '$c'", parsed.sure && parsed.request != FetchRequest.Empty && parsed.request !is FetchRequest.Open, true)
+        expect("suggest: the rules understand '$c'", parseEarAsk(c) != null ||
+            (parsed.sure && parsed.request != FetchRequest.Empty && parsed.request !is FetchRequest.Open), true)
     }
     for ((c, sample) in listOf("Set a timer for …" to "5 minutes", "Set an alarm for …" to "7 am", "Call …" to "Mom", "Text …" to "Mom hi",
             "Open …" to "camera", "Search the web for …" to "dogs")) {
         expect("suggest: '$c' finished is understood", parseFetchDetailed(suggestionFor(c).fill + sample).sure, true)
     }
+    expect("suggest: 'Let me know when …' finished is understood", parseEarAsk(suggestionFor("Let me know when …").fill + "Mom texts"),
+        EarAsk.Watch("Mom", false))
+    expect("past: message requests are never kept", listOf("tell him sounds good", "any messages", "what did Dad say", "call him back",
+        "let me know when Mom texts").mapNotNull { pastFormOf(it) }, emptyList<String>())
     for (said in listOf("call mom", "set a timer for 5 minutes", "turn on the flashlight", "pause", "what's the weather", "open camera", "photos from last week")) {
         expect("past: keptAsks: $said", pastFormOf(said), said)
     }
@@ -1271,7 +1279,7 @@ fun main() {
     expect("memory v6: round trip", decodeMemory(encodeMemory(withAsked)), withAsked)
     expect("memory v6: requests alone aren't nothing", MemoryContents(asked = past).isEmpty, false)
     val six = encodeMemory(withDeeds)
-    val v5 = six.copyOf(six.size - 4).also { it[3] = 5 }
+    val v5 = six.copyOf(six.size - 8).also { it[3] = 5 } // without the requests and the people listened out for (0.28)
     expect("memory v5 still reads", decodeMemory(v5), withDeeds)
     expect("memory: says it keeps requests", describeMemory(MemoryContents(asked = past), "Rex"),
         "Rex isn't holding back any notifications.\nRex keeps 3 requests you've made, to suggest as you type, below.")
@@ -1592,6 +1600,153 @@ fun main() {
             brainSwitchesOff(crash = null, lowMemory = false, onScreen = false),
         ), listOf(true, true, false, false, true))
         expect("speed: first line only", shortProblem("Out of memory.\nstack trace..."), "Out of memory.")
+    }
+
+    // 0.28: Ears
+    run {
+        fun e(x: String) = parseEarAsk(x)
+        expect("ears: what did he say", e("What did he say?"), EarAsk.WhatSaid("he"))
+        expect("ears: what did Dad say", e("what did Dad say"), EarAsk.WhatSaid("Dad"))
+        expect("ears: what did my mom say", e("what did my mom say"), EarAsk.WhatSaid("mom"))
+        expect("ears: what did she write", e("what did she write"), EarAsk.WhatSaid("she"))
+        expect("ears: read it", e("read it"), EarAsk.WhatSaid(null))
+        expect("ears: read me the message", e("read me the message"), EarAsk.WhatSaid(null))
+        expect("ears: what does it say", e("what does it say"), EarAsk.WhatSaid(null))
+        expect("ears: read me Dad's message", e("read me Dad's message"), EarAsk.WhatSaid("Dad"))
+        expect("ears: read my messages from Jess", e("read my messages from Jess"), EarAsk.WhatSaid("Jess"))
+        expect("ears: what was Dad's last message", e("what was Dad's last message"), EarAsk.WhatSaid("Dad"))
+        expect("ears: what did you say is about the critter", e("what did you say"), null)
+        expect("ears: a memory question isn't one", e("what did the doctor say about my knee"), null)
+        expect("ears: did Dad text me", e("Did Dad text me?"), EarAsk.AnyFrom("Dad"))
+        expect("ears: has Mom texted yet", e("has mom texted yet"), EarAsk.AnyFrom("mom"))
+        expect("ears: did Jess get back to me", e("did Jess get back to me"), EarAsk.AnyFrom("Jess"))
+        expect("ears: any messages", e("any messages?"), EarAsk.AnyFrom(null))
+        expect("ears: any new texts from Dad", e("any new texts from Dad"), EarAsk.AnyFrom("Dad"))
+        expect("ears: do I have any messages", e("do I have any messages"), EarAsk.AnyFrom(null))
+        expect("ears: who texted me", e("who texted me"), EarAsk.AnyFrom(null))
+        expect("ears: did I text Dad is about the owner", e("did I text Dad"), null)
+        expect("ears: tell him sounds good", e("Tell him sounds good"), EarAsk.Reply("him", "sounds good"))
+        expect("ears: text her back ok", e("text her back ok"), EarAsk.Reply("her", "ok"))
+        expect("ears: answer him yes", e("answer him yes"), EarAsk.Reply("him", "yes"))
+        expect("ears: reply on my way", e("reply on my way"), EarAsk.Reply(null, "on my way"))
+        expect("ears: reply with ok", e("reply with ok"), EarAsk.Reply(null, "ok"))
+        expect("ears: reply to Dad sounds good", e("reply to Dad sounds good"), EarAsk.ReplyTo("Dad sounds good"))
+        expect("ears: tell Jess I'm on my way", e("tell Jess I'm on my way"), EarAsk.ReplyTo("Jess I'm on my way"))
+        expect("ears: tell me a joke isn't one", e("tell me a joke"), null)
+        expect("ears: tell me the weather isn't one", e("tell me the weather"), null)
+        expect("ears: an ordinary text isn't one", e("text mom I'm running late"), null)
+        expect("ears: call him back", e("call him back"), EarAsk.CallBack("him"))
+        expect("ears: call back", e("call back"), EarAsk.CallBack(null))
+        expect("ears: call Dad back", e("call Dad back"), EarAsk.CallBack("Dad"))
+        expect("ears: call her", e("call her"), EarAsk.CallBack("her"))
+        expect("ears: call mom is an ordinary call", e("call mom"), null)
+        expect("ears: let me know when Mom texts", e("Let me know when Mom texts"), EarAsk.Watch("Mom", false))
+        expect("ears: let me know if Sam replies", e("let me know if Sam replies"), EarAsk.Watch("Sam", false))
+        expect("ears: always tell me when Dad texts", e("always tell me when Dad texts"), EarAsk.Watch("Dad", true))
+        expect("ears: tell me whenever Jess messages me", e("tell me whenever Jess messages me"), EarAsk.Watch("Jess", true))
+        expect("ears: let me know when my timer is done isn't one", e("let me know when my timer is done"), null)
+        expect("ears: stop telling me about Dad", e("stop telling me about Dad"), EarAsk.Unwatch("Dad"))
+        expect("ears: don't tell me when Mom texts", e("don't tell me when Mom texts"), EarAsk.Unwatch("Mom"))
+        expect("ears: ordinary requests aren't ears", listOf("set a timer for 5 minutes", "what's the weather", "what did you do today",
+            "play some music", "open settings", "remember that my locker is 42", "read the news").mapNotNull { e(it) }, emptyList<EarAsk>())
+
+        expect("ears: sender from a title", senderOf("Dad (2)", emptyList(), isMessage = true), "Dad")
+        expect("ears: a count isn't a person", senderOf("3 new messages", emptyList(), isMessage = true), null)
+        expect("ears: not a message, no sender", senderOf("Sale ends today", emptyList(), isMessage = false), null)
+        expect("ears: sender from the messages", senderOf("Family", listOf(Said("Jess", "hi", 1), Said("", "ok", 2)), isMessage = true), "Jess")
+        expect("ears: names", listOf(namesPerson("dad", "Dad \u2764"), namesPerson("mom", "Mom Smith"), namesPerson("my mom", "Mom"),
+            namesPerson("jo", "Joe"), namesPerson("dad", "Grandad")), listOf(true, true, true, false, false))
+        val dadRecent = Recent("Dad", 0L)
+        expect("ears: he means the last person", whoIsMeant("him", dadRecent, 60_000L), "Dad")
+        expect("ears: nothing said means the last person", whoIsMeant(null, dadRecent, 60_000L), "Dad")
+        expect("ears: he is forgotten after 15 minutes", whoIsMeant("he", dadRecent, 16 * 60_000L), null)
+        expect("ears: a name means itself", whoIsMeant("Jess", dadRecent, 60_000L), "Jess")
+
+        val dad = BroughtItem("d1", "com.google.android.apps.messaging", "Messages", "Dad", "Call me when you can", 2_000L,
+            NoticeLevel.Normal, false, null, sender = "Dad",
+            said = listOf(Said("Dad", "Are you up?", 1_000L), Said("", "yes", 1_500L), Said("Dad", "Call me when you can", 2_000L)), canReply = true)
+        val jess = BroughtItem("j1", "com.whatsapp", "WhatsApp", "Family", "Jess: dinner at 6?", 3_000L, NoticeLevel.Normal, false, null,
+            sender = "Jess", said = listOf(Said("Jess", "dinner at 6?", 3_000L)), canReply = true, chat = "Family")
+        val shop = BroughtItem("s1", "com.shop", "Shop", "Sale", "50% off", 4_000L, NoticeLevel.Normal, false, null)
+        val pile = listOf(dad, jess, shop)
+        expect("ears: what did he say", answerWhatSaid(pile, "he", dadRecent, 60_000L, locked = false).first,
+            "Dad said: \u201CAre you up?\u201D Then: \u201CCall me when you can\u201D")
+        expect("ears: in a group", answerWhatSaid(pile, "Jess", null, 60_000L, false).first, "Jess, in Family, said: \u201Cdinner at 6?\u201D")
+        expect("ears: read it is the latest", answerWhatSaid(pile, null, null, 60_000L, false).second?.key, "j1")
+        expect("ears: read it after Dad wrote is Dad's", answerWhatSaid(pile, null, dadRecent, 60_000L, false).second?.key, "d1")
+        expect("ears: nothing read while locked", answerWhatSaid(pile, "Dad", null, 0L, locked = true).first, "Unlock your phone and I'll read it to you.")
+        expect("ears: he, but nobody", answerWhatSaid(pile, "he", null, 0L, false).first, "Who do you mean?")
+        expect("ears: nobody by that name", answerWhatSaid(pile, "Sam", null, 0L, false).first, "I don't have anything from Sam right now.")
+        val long = dad.copy(said = listOf(Said("Dad", "word ".repeat(200), 2_000L)))
+        expect("ears: a long message is cut", readOut(long).endsWith("There's more; open it to read the rest."), true)
+        expect("ears: a long message is cut short", readOut(long).length < READ_OUT_LIMIT + 80, true)
+        expect("ears: a smelly one says so first", readOut(dad.copy(smell = "it has a link and pushy wording")).startsWith("Careful, this one smells off"), true)
+        val clock = { _: Long -> "3:40 PM" }
+        expect("ears: did Dad text", answerAnyFrom(pile, "Dad", null, 0L, false, clock), "Yes. Dad texted at 3:40 PM." to "Dad")
+        expect("ears: did Jess write", answerAnyFrom(pile, "Jess", null, 0L, false, clock).first, "Yes. Jess sent a message on WhatsApp at 3:40 PM.")
+        expect("ears: did Sam text", answerAnyFrom(pile, "Sam", null, 0L, false, clock).first, "Nothing from Sam that I can see.")
+        expect("ears: any messages", answerAnyFrom(pile, null, null, 0L, false, clock).first, "Jess and Dad have written.")
+        expect("ears: any messages, locked", answerAnyFrom(pile, null, null, 0L, true, clock).first, "2 messages. Unlock your phone to hear who.")
+        expect("ears: none", answerAnyFrom(listOf(shop), null, null, 0L, false, clock).first, "No new messages from anyone that I can see.")
+        expect("ears: the owner's own reply isn't news", listOf(lastIsOwners(dad), lastIsOwners(dad.copy(said = dad.said.dropLast(1)))), listOf(false, true))
+
+        expect("ears: reply read-back, text", readBackReply("Dad", "Messages", texting = true, words = "sounds good"), "Replying to Dad: \u201Csounds good\u201D")
+        expect("ears: reply read-back, app", readBackReply("Jess", "WhatsApp", texting = false, words = "yes"), "Replying to Jess in WhatsApp: \u201Cyes\u201D")
+        expect("ears: reply read-back keeps its words in every voice", Personality.entries.map { inVoice(it, readBackReply("Dad", "Messages", true, "ok")) }.toSet().size, 1)
+        expect("ears: gate", listOf(gateReply(dad, "sounds good"), gateReply(dad, "the code is 482913"), gateReply(dad.copy(smell = "x"), "yes")),
+            listOf(Gate.SayFirst, Gate.LeaveToOwner, Gate.LeaveToOwner))
+        expect("ears: split a reply", splitReply("Dad sounds good", pile), "Dad" to "sounds good")
+        expect("ears: no one to split to", splitReply("Sam sounds good", pile), null)
+
+        val day = 24 * 3_600_000L
+        var watches = addWatch(emptyList(), "Mom", always = false, now = 0L)
+        watches = addWatch(watches, "Dad", always = true, now = 0L)
+        watches = addWatch(watches, "mom", always = true, now = 5L)
+        expect("watch: the same person is changed, not added", watches.map { it.who to it.always }, listOf("Dad" to true, "mom" to true))
+        val momOnce = addWatch(emptyList(), "Mom", false, 0L)
+        val momText = dad.copy(key = "m1", title = "Mom \u2764", sender = "Mom \u2764")
+        expect("watch: fires for her", watchFor(momOnce, momText, day), momOnce[0])
+        expect("watch: not for someone else", watchFor(momOnce, dad, day), null)
+        expect("watch: once is let go after a week", watchFor(momOnce, momText, 8 * day), null)
+        expect("watch: once is done after firing", afterFiring(momOnce, momOnce[0]), emptyList<Watch>())
+        expect("watch: always stays", afterFiring(watches, watches[0]), watches)
+        expect("watch: removed", removeWatch(watches, "Dad"), listOf(watches[1]) to true)
+        expect("watch: not there", removeWatch(watches, "Sam").second, false)
+        expect("watch: only so many", (1..40).fold(emptyList<Watch>()) { list, i -> addWatch(list, "P$i", false, 0L) }.size, WATCHES_LIMIT)
+        expect("watch: said, unlocked", watchLine(dad, locked = false, voice = Personality.Calm), "Dad texted.")
+        expect("watch: said, locked names nobody", watchLine(dad, locked = true), "The message you were waiting for just came.")
+        expect("watch: in another app", watchLine(jess, false, Personality.Bouncy), "Jess sent a message on WhatsApp!")
+        expect("watch: ack", watchAck("Mom", false), "Okay. I'll tell you when Mom writes.")
+        expect("watch: Controls line", watchLineForControls(momOnce[0]) { "Dec 23" }, "Mom · once, asked Dec 23")
+
+        expect("arrival: says who", arrivalLine(dad, Personality.Calm), "Dad texted.")
+        expect("arrival: says who, another app", arrivalLine(jess, Personality.Dry), "Jess sent a message on WhatsApp. It'll keep.")
+        expect("arrival: smelly wins", arrivalLine(dad.copy(smell = "x"), Personality.Calm), "Careful. Something from Messages smells off.")
+        expect("talk: important says who", spokenArrival(dad.copy(level = NoticeLevel.Important), locked = false), "Dad texted!")
+        expect("talk: important, locked, names nobody", spokenArrival(dad.copy(level = NoticeLevel.Important), locked = true), "Something important just arrived!")
+
+        // Memory format 7: who held-back messages are from, and the people it listens out for.
+        val heldDad = dad.copy(level = NoticeLevel.HeldBack, held = true, canReply = false, chat = "Family")
+        val mem7 = MemoryContents(heldBack = listOf(heldDad), watches = watches)
+        val back = decodeMemory(encodeMemory(mem7))
+        expect("memory 7: held message keeps who and what", back.heldBack, listOf(heldDad))
+        expect("memory 7: watches", back.watches, watches)
+        expect("memory 7: watches alone aren't empty", MemoryContents(watches = watches).isEmpty, false)
+        expect("memory 7: described", describeMemory(MemoryContents(watches = watches), "Buddy").contains("listening out for messages from Dad and mom"), true)
+        // A format 6 file, as the A15 has it now, still opens.
+        val old = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(old).use { out ->
+            out.writeInt(6)
+            out.writeInt(1)
+            for (field in listOf("k", "com.x", "X", "Hi", "there")) out.writeUTF(field)
+            out.writeLong(7L); out.writeUTF("HeldBack"); out.writeBoolean(false)
+            out.writeInt(0); out.writeLong(1L); out.writeLong(2L); out.writeLong(3L); out.writeInt(4); out.writeInt(5); out.writeInt(6); out.writeLong(8L)
+            out.writeInt(1); out.writeLong(9L); out.writeUTF("my locker is 42")
+            out.writeInt(0); out.writeInt(0)
+        }
+        val six = decodeMemory(old.toByteArray())
+        expect("memory 6 still opens", Triple(six.heldBack.map { it.text to it.sender }, six.facts.map { it.said }, six.watches),
+            Triple(listOf("there" to null), listOf("my locker is 42"), emptyList<Watch>()))
     }
 
     // So the JSON can be checked by another tool in Claude's workspace.

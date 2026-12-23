@@ -1,8 +1,68 @@
-# Critter: Prototype 0.27.5
+# Critter: Prototype 0.28
 
-Why Android keeps stopping the app, a tour that measures every body's smoothness in one go, and Jellyfish and Kitsune made cheaper to draw. No new brain file: brain v3 stays.
+Ears: it knows who a message is from, answers follow-up questions about it ("what did he say?"), replies for you ("tell him sounds good"), and tells you when someone you asked about writes ("let me know when Mom texts"). No new brain file: brain v3 stays.
 
-## New in 0.27.5: why it stops, the smoothness tour, and glows by area
+## New in 0.28: Ears
+
+### Why
+
+Next on the roadmap: "Dad just texted." "What did he say?" Until now the critter spoke per app ("Something from Messages") and couldn't answer a follow-up. Ears is the roadmap's third step, after hands.
+
+### What changed
+
+- **It knows who wrote.** For a message from a person, in any messaging app, the face says "Dad texted." or "Jess sent a message on WhatsApp." instead of "Something from Messages". Important apps say it aloud the same way. While the phone is locked, it still names nobody.
+- **Follow-up questions**, typed or spoken:
+  - "What did he say?", "What did Dad say?", "Read it", "Read me Jess's message". It reads that person's last few messages (up to about 400 letters), with Open it to see the rest. If one smells off, it says so before reading.
+  - "Did Dad text me?", "Any messages?", "Who texted me?"
+  - "Call him back."
+  - "He" and "she" mean whoever just wrote or was just talked about, for 15 minutes.
+- **Replies.** "Tell him sounds good", "Reply on my way", "Reply to Dad see you at 6", "Tell Jess I'm on my way".
+  - It answers through the message's own notification, the same reply box the notification shade has. So it works in WhatsApp and other apps as well as Messages, and needs no extra permission.
+  - It reads the words back first, with 5 seconds to cancel, like texts.
+  - It won't answer a message that smells off, or send words that look like a code; it offers to open the message instead.
+  - If there's no message from that person to answer, it's an ordinary text, as before.
+- **Let me know when.** "Let me know when Mom texts" tells you once (it waits up to a week). "Always tell me when Dad texts" tells you every time, even when that app is set to Hold back. "Stop telling me about Dad" ends it.
+  - It says who aloud at any talk level, even Silent, because you asked. Let me be, Do Not Disturb, silent mode and calls still keep it quiet. While the phone is locked it only says "The message you were waiting for just came."
+  - Controls → Notifications lists them, with Remove. They're kept in the encrypted memory, and Forget everything clears them.
+- **What can you do?** now includes reading and answering messages. Suggestions as you type include "Any messages?", "What did they say?" and "Let me know when …". Requests about messages are never kept for suggestions.
+- **Memory format 7**: held-back messages keep who sent them, and the people it listens out for are saved. Format 6 files (the A15's) still open.
+
+### Test steps (on the A15 or the emulator, never the Note 10+)
+
+The A15 needs messages from real people for this, so it's mostly for its owner, with a few texts from Zac.
+
+1. Install from the v0.28 Release on GitHub. Controls → For testing should say "Prototype 0.28".
+2. Text the A15 from another phone (say as "Zac"). The face should say "Zac texted." (Messages set to Important: also said aloud, if Talking allows.)
+3. Open the ask bar and try: "What did he say?", "Did Zac text me?", "Any messages?"
+4. "Tell him got it". It should say "Replying to Zac: “got it”" and count down. Let it send, and check the reply arrives. Try "Reply ok" and Cancel once too.
+5. The same with WhatsApp or another chat app, if the owner uses one.
+6. "Let me know when Zac texts", then lock the phone and text it: it should say "The message you were waiting for just came." Then unlock: Controls → Notifications should no longer list Zac.
+7. "Always tell me when Zac texts", then set Messages to Hold back in the pile. Text it: it should still tell you, and the message should be in the pile, held back.
+8. Text it something that smells off ("Your account is suspended, verify at http://12.34.56.78/a"), then "Reply ok": it should refuse and offer to open it.
+
+### What I'm unsure of
+
+- **Every app writes its notifications differently.** Samsung Messages, Google Messages and WhatsApp should name the sender; some apps put "2 new messages" or a group name where the person goes, and then it won't know who wrote.
+- **Replying through the notification** depends on the app accepting it. If one refuses, it opens the message for you to answer.
+- **Once a message is opened in its app**, the notification usually goes, and with it what the critter can read.
+- **The locked wording** ("The message you were waiting for just came") is my choice, to keep the rule that it names nobody while locked. Saying "Mom texted" even when locked would be more useful; say if you'd rather.
+- **"Tell Jess …"** now first looks for a message from Jess to answer in its own app. With none, it's a text.
+
+### What to send Claude
+
+- Which steps worked, and the exact words it said where they looked wrong.
+- Which messaging apps the owner uses, and whether it knew who wrote in each.
+
+### How it works
+
+- `Ears.kt` (new, pure Kotlin with tests): who a message is from (`senderOf()`, `cleanSender()`), who "he" is (`EarState`, `whoIsMeant()`, 15 minutes), the requests (`parseEarAsk()` → `EarAsk`), the answers (`answerWhatSaid()`, `readOut()`, `answerAnyFrom()`), replies (`readBackReply()`, `gateReply()`, `splitReply()`), and "let me know when" (`Watch`, `addWatch()`, `removeWatch()`, `watchFor()`, `afterFiring()`, `watchLine()`). Also `personArrivalWords()`.
+- `Brought.kt`: `BroughtItem` gains `sender`, `said` (its last 5 messages), `canReply` and `chat`.
+- `NotificationShelf.kt`: reads them from each notification (`Notification.EXTRA_MESSAGES`, the sender's `Person`, the reply action with a `RemoteInput`); `reply()` answers through the reply box; on an arrival from someone listened out for, the `Arrival` is `watched` and `Voice.announceWatched()` says so. The owner's own reply showing up in a conversation isn't announced.
+- `FetchActions.kt`: `replyEar()` and `replyToPerson()`, checked before memory and the rules. `FetchReply.watchChange` changes the list, applied by `FetchPanel.kt`.
+- `Memory.kt`: format 7. `Hands.kt`: Read and Reply. `Talk.kt`: Important arrivals say who; Silent's description. `MainActivity.kt`: the face for a watched arrival. `RitualsPanel.kt`: `WatchesList()`, on Controls → Notifications. `Suggest.kt`: three suggestions; message requests aren't kept.
+- devcheck: `Ears.kt` joins the logic tests, with about 100 new checks (requests, answers, replies, watches, wording, format 7, and that a format 6 file still opens).
+
+## From 0.27.5: why it stops, the smoothness tour, and glows by area
 
 ### Why
 

@@ -36,6 +36,8 @@ enum class Hand(val canDo: String, val level: Level, val finishesAlone: Boolean)
     Photos("find photos by date", Level.JustDo, false),
     Call("make calls", Level.SayFirst, true),
     Text("send texts", Level.SayFirst, true),
+    Read("read your messages to you", Level.JustDo, true),
+    Reply("answer them", Level.SayFirst, true),
     Remember("remember what you tell me", Level.JustDo, true),
     CheckUp("check your apps", Level.JustDo, false),
 }

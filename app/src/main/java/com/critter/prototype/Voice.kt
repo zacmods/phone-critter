@@ -84,6 +84,31 @@ object Voice {
         }
     }
 
+    /**
+     * Someone the owner asked to hear about just wrote (0.28): said aloud at any talk level, because
+     * the owner asked for exactly this. Let me be, Do Not Disturb, silent mode and calls still keep it quiet.
+     * It names nobody while the phone is locked. Never throws.
+     */
+    fun announceWatched(context: Context, item: BroughtItem) {
+        try {
+            val app = context.applicationContext
+            if (!maySpeak(TalkLevel.Important, conditions(app))) return
+            main.postDelayed({
+                try {
+                    val prefs = CritterPrefs(app)
+                    if (prefs.deepSleep || prefs.privacyActive()) return@postDelayed
+                    if (!maySpeak(TalkLevel.Important, conditions(app))) return@postDelayed
+                    val locked = app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+                    say(app, watchLine(item, locked, PersonalityStore(app).style), Speech.Alert)
+                } catch (e: Exception) {
+                    // Speaking is a nicety. It must never get in the way of notifications.
+                }
+            }, ANNOUNCE_DELAY_MILLIS)
+        } catch (e: Exception) {
+            // Same.
+        }
+    }
+
     /** Answers the owner aloud. Only for requests they spoke, so they started the conversation. */
     fun reply(context: Context, line: String) {
         if (line.isBlank()) return

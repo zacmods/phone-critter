@@ -295,6 +295,8 @@ private fun NotificationsSection(noticeAccess: Boolean) {
         )
     }
     SortedAppsList()
+    HorizontalDivider()
+    WatchesList()
 }
 
 @Composable

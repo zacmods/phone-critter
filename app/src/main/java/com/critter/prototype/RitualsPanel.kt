@@ -140,3 +140,38 @@ private fun appLabelFor(context: android.content.Context, packageName: String): 
     } catch (e: Exception) {
         packageName
     }
+
+/**
+ * Controls → Notifications: the people the owner asked it to listen out for (0.28), each with a way
+ * to take them off. They're added by asking: "let me know when Mom texts".
+ */
+@Composable
+fun WatchesList() {
+    val context = LocalContext.current
+    MemoryVault.load(context)
+    val watches = liveWatches(MemoryVault.contents.watches, System.currentTimeMillis())
+    Text("People it listens out for", style = MaterialTheme.typography.bodyLarge)
+    if (watches.isEmpty()) {
+        Text(
+            "Nobody yet. Ask it \u201Clet me know when Mom texts\u201D (once), or \u201Calways tell me when Dad texts\u201D, " +
+                "which works even for apps it holds back. It says who, never what they wrote, and names nobody while the phone is locked.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        return
+    }
+    val day = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())
+    val snug = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    for (watch in watches) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                watchLineForControls(watch) { day.format(java.util.Date(it)) },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = { MemoryVault.update(context) { it.copy(watches = removeWatch(it.watches, watch.who).first) } },
+                contentPadding = snug,
+            ) { Text("Remove") }
+        }
+    }
+}
