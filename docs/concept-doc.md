@@ -491,7 +491,7 @@ Hands come before ears because a wake word that ends in "Opening Messages" is th
 - [ ] Install the prototype on the Galaxy A15 and live with it as the home screen for a day
 - [x] Test a small on-device AI model for fetch requests on a mid-range phone (done on the A15 in 0.7; a scam-checking brain was dropped)
 - [ ] Show the prototype to 10 people who'd want it and watch how they react
-- [ ] Put the code on GitHub, for version history and a backup off Zac's PC
+- [x] Put the code on GitHub, for version history and a backup off Zac's PC (https://github.com/zacmods/phone-critter, with an Actions build that makes both APKs; Dec 23, 2026)
 
 ## Handoff for a new conversation
 
@@ -525,7 +525,7 @@ Updated Dec 23, 2026, after 0.27.5. A new conversation can't see the old one's w
 
 **Next, in order** (proposed Nov 25, 2026)
 
-1. Move to a new conversation in Zac’s other Claude account, which is connected to the right GitHub account (decided Dec 23, 2026). There, first: the code on GitHub, with a .gitignore that leaves out devcheck/.cache, brain-training/data and build output, and a free GitHub Actions build that compiles the real app and makes the APK. The zip carries HANDOFF.md and docs/concept-doc.md, a copy of this doc, since the other account may not be able to open it.
+1. Done (Dec 23, 2026): the code is at https://github.com/zacmods/phone-critter, and its Actions build compiles both apps, runs devcheck and makes a Release per version; see HANDOFF.md. The plan was: move to a new conversation in Zac’s other Claude account, which is connected to the right GitHub account (decided Dec 23, 2026). There, first: the code on GitHub, with a .gitignore that leaves out devcheck/.cache, brain-training/data and build output, and a free GitHub Actions build that compiles the real app and makes the APK. The zip carries HANDOFF.md and docs/concept-doc.md, a copy of this doc, since the other account may not be able to open it.
 2. Results from 0.27.5 on the A15: Why it stopped (the app started 101 times in five and a half days with Unrestricted on) and the smoothness tour, then make the least smooth bodies cheaper to draw. No Last stop line has appeared (Dec 23), so the brain’s safety net hasn’t fired since 0.27.4. Battery is settled: about 2 to 5% an hour on the critter's screen against 7 to 10% for other apps with the screen on.
 3. Capabilities, proposed Dec 23, 2026, not yet chosen: Ears (follow-ups and people: “what did he say?”, “tell him sounds good”, “let me know when Mom texts”); new hands for reminders, lists and the calendar, with a brain v4 training round; teaching (“when I say goodnight, ...”); memory that knows when and matches by meaning. Ask the A15’s owner what they wish it did.
 4. Look and feel, later: the critter becomes the face; 6 to 10 favourite bodies polished; it reacts to the phone (notifications, charging, low battery, a long press to pet it); the drag-anywhere ask bar; split up MainActivity.kt further.

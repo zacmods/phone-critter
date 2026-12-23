@@ -19,7 +19,15 @@ Phone Critter is an Android home screen app (a launcher) in which a small creatu
 - The Galaxy A15 isn't Zac's: its owner uses it every day. Everyday screens are written for them; tools for testing a build go on Controls → For testing.
 - Prefer free tools. Give exact steps. Don't say "companion" in marketing.
 
-## First job in the new conversation: GitHub
+## GitHub (done Dec 23, 2026)
+
+The code is at https://github.com/zacmods/phone-critter (public: the connected account's usage terms need that; Zac would rather it were private, and may move it to his zacsup account later with GitHub's Transfer ownership). `.github/workflows/build.yml` runs on each push: builds both debug APKs on JDK 17 and attaches them to the run (Actions → the run → Artifacts), and runs devcheck. The first run passed both on the first try (about 3 minutes).
+
+- **Signing.** With a repository secret `DEBUG_KEYSTORE_BASE64` (Zac's Android Studio `debug.keystore`, base64), the APKs are signed with his key and install over Android Studio builds. Without it, each run uses a new random key.
+- **Tags and Releases.** Claude's session can push branches but not tags (403). So the build makes them: the first successful build of a new versionName on main, signed with the shared key, makes tag `v<version>` and a Release with both APKs.
+- **Each version** is now one commit pushed to main; Zac downloads the APKs from its Release. Keep sending a zip too until he says otherwise.
+
+What follows is the plan this section replaced, kept for the record.
 
 1. Zac creates an empty private repository on the connected GitHub account. The name is his choice, `phone-critter` say.
 2. Commit this folder as it is. `.gitignore` already leaves out `devcheck/.cache` (a large download cache), `brain-training/data` and `brain-training/output` (training data and models), build output, APKs and brain files (`*.litertlm`). Brain files never go in the repo: they're copied onto the phone by hand (see the concept doc).
