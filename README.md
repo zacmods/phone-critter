@@ -1,8 +1,52 @@
-# Critter: Prototype 0.29
+# Critter: Prototype 0.30
 
-It remembers by meaning and knows when: "where did I leave the car?" finds "I parked on level 3", answers say when you told it, and a day named in a memory is worked out against today. Also "what did you do yesterday?" Built on 0.28 (Ears). No new brain file: brain v3 stays.
+It can be taught: shortcuts ("when I say goodnight, turn on Do Not Disturb and set an alarm for 7"), names for people ("when I say Pops, I mean Dad"), and "be a bit quieter". Built on 0.29 (knows when) and 0.28 (Ears). No new brain file: brain v3 stays.
 
-## New in 0.29: knows when, and matches by meaning
+## New in 0.30: teaching
+
+### Why
+
+The roadmap's "Can be taught", and the plan's "teaching without retraining": shortcuts, names and preferences saved as plain entries the owner can see and delete, so they work with any brain. In the talking brain test, teaching was where the plain runs did worst (1 of 5): both steps of "goodnight", saving "Pops", "be a bit quieter".
+
+### What changed
+
+- **Shortcuts.** "When I say goodnight, turn on Do Not Disturb and set an alarm for 7." Later, "goodnight" does both, and says how each went.
+  - Steps can be anything it finishes on its own (timers, alarms, music, the flashlight, the ringer, Do Not Disturb) and the weather or news. Up to 6 steps, split at "and", "then" and commas; "play rock and roll" stays one step.
+  - Never texts, calls, opening apps or anything else that needs you to see or hear it first. It says so if you try.
+  - Each step goes through its own rules when the shortcut runs. If one would need you (Do Not Disturb's permission, a choice), the shortcut doesn't start, and it says which step.
+  - The shortcut runs when what you say is exactly its words ("goodnight", "Goodnight!"), not when they're part of something longer. A shortcut can't run another.
+- **Names.** "When I say Pops, I mean Dad", "Pops means my dad", "I call my dad Pops". Then "call Pops", "text Pops on my way" and "what did Pops say?" all mean Dad. Whole words only. "Remember…" keeps your own words.
+- **Talking less or more.** "Be a bit quieter", "talk less", "you talk too much" move it down one talk level; "you can talk more" moves it up one. (There are two levels for now: Silent, and When it matters.)
+- **Seeing and forgetting.** "What have I taught you?" lists them. "Forget the goodnight shortcut" and "stop calling Dad Pops" forget one. Controls → Memory lists them all with Forget. In privacy mode it learns nothing new.
+- **Memory format 8** keeps shortcuts and names. Format 6 (0.27.5) and format 7 (0.28) files still open.
+
+### Test steps (on the A15 or the emulator, never the Note 10+)
+
+1. Install. Controls → For testing should say "Prototype 0.30".
+2. "When I say goodnight, turn on Do Not Disturb and set an alarm for 7." It should say it back. Then "goodnight": both should happen, and Controls → Memory should list the shortcut. (Do Not Disturb needs its permission first; if it hasn't been given, the shortcut should say so instead of starting.)
+3. Turn Do Not Disturb off again, and delete the 7:00 alarm in the Clock app.
+4. "When I say help, call mom": it should refuse.
+5. "When I say Pops, I mean" and a contact's name, then "call Pops": it should call that contact (after the usual read-back).
+6. "Be a bit quieter", then Controls → Talking should show Silent. "You can talk more" changes it back.
+7. "What have I taught you?", then "forget the goodnight shortcut".
+
+### What I'm unsure of
+
+- **Which steps it understands** depends on the rules alone, not the brain, so a step has to be worded the way the rules know ("set an alarm for 7", not "wake me at 7"). If it says it didn't follow, try plainer words.
+- **A shortcut word that's also a request** ("pause") would run the shortcut instead. That's by design, but tell me if it surprises anyone.
+
+### What to send Claude
+
+- Shortcuts or names it didn't understand, with the exact words.
+
+### How it works
+
+- `Teach.kt` (new, pure Kotlin with tests): `parseTeach()` → `TeachAsk`; `workOutTeach()` decides between a shortcut, a name, not allowed and not understood; `teachSplits()` and `stepsOf()` (which backs up, so "play rock and roll" stays whole); `shortcutStepOk()` (`allowedInShortcut()`); `addShortcut()`, `shortcutFor()`, `addAlias()`, `withAliases()`, `goodAlias()`, `findTaught()`, `taughtLines()`, `listTaughtAnswer()`, `talkStep()` and `talkAnswer()`.
+- `FetchActions.kt`: `resolvePlain()` now checks teaching, then shortcuts, then puts names in, before everything else (`resolveUntaught()`). `replyTeach()` and `runShortcut()`. `FetchReply.taughtChange`, applied by `FetchPanel.kt`.
+- `Memory.kt`: format 8. `MemoryPanel.kt`: "What you taught" with Forget.
+- devcheck: `Teach.kt` joins the logic tests, with 50 new checks (requests, steps, names, talk levels, format 8, and that format 7 files still open).
+
+## From 0.29: knows when, and matches by meaning
 
 ### Why
 

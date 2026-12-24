@@ -64,6 +64,8 @@ class FetchReply(
     val sayFirst: SayFirst? = null,
     /** A change to the people it listens out for (0.28), made on the main thread when the reply shows. */
     val watchChange: ((List<Watch>) -> List<Watch>)? = null,
+    /** A change to what it was taught (0.30), made on the main thread when the reply shows. */
+    val taughtChange: ((MemoryContents) -> MemoryContents)? = null,
     /**
      * Something it finishes on its own (PhoneHands.kt): it does it, then says how it went. The ask
      * bar stays open to show that, because no other app's screen comes up to confirm it. Kept last,
@@ -72,7 +74,7 @@ class FetchReply(
     val doNow: (() -> Did)? = null,
 ) {
     private fun copy(say: String = this.say, options: List<FetchOption> = this.options, runNow: (() -> Boolean)? = this.runNow, note: String? = this.note) =
-        FetchReply(say, options, runNow, needsPermission, photos, openGuard, note, memoryChange, deed, sayFirst, watchChange, doNow)
+        FetchReply(say, options, runNow, needsPermission, photos, openGuard, note, memoryChange, deed, sayFirst, watchChange, taughtChange, doNow)
 
     fun withNote(text: String) = copy(note = text)
 
@@ -354,7 +356,23 @@ fun resolveFetch(context: Context, text: String, apps: List<AppTarget>): FetchRe
     return reply.saying(inVoice(voice, reply.say))
 }
 
-private fun resolvePlain(context: Context, text: String, apps: List<AppTarget>, voice: Personality): FetchReply {
+/**
+ * From 0.30, what it was taught comes first: teaching itself, then shortcuts, then names ("call Pops"
+ * is "call Dad"). A shortcut's steps come back through here with [inShortcut], so a shortcut can't run
+ * another one or teach anything.
+ */
+private fun resolvePlain(context: Context, text: String, apps: List<AppTarget>, voice: Personality, inShortcut: Boolean = false): FetchReply {
+    val memory = MemoryVault.load(context)
+    if (!inShortcut) {
+        parseTeach(text)?.let { ask -> replyTeach(context, ask, memory)?.let { return it } }
+        shortcutFor(text, memory.shortcuts)?.let { return runShortcut(context, it, apps, voice) }
+    }
+    // Names it was taught. Not inside "remember...", which keeps your own words.
+    val asked = if (memory.aliases.isEmpty() || parseMemoryAsk(text) is MemoryAsk.Remember) text else withAliases(text, memory.aliases)
+    return resolveUntaught(context, asked, apps, voice)
+}
+
+private fun resolveUntaught(context: Context, text: String, apps: List<AppTarget>, voice: Personality): FetchReply {
     val cleaned = cleanRequest(text)
     // "Remember that...", "what's my locker number?": its memory of you goes first. A question none
     // of its memories answers goes on to the rules and the brain like any other request.
@@ -754,4 +772,93 @@ private fun replyToPerson(
             }
         },
     )
+}
+
+// ---- Teaching (0.30) ----
+
+private const val PRIVACY_NO_LESSONS = "Privacy mode is on, so I'm not learning anything new. You can turn it off in Controls."
+
+/** Teaching, forgetting what was taught, and talking less or more. Null when it isn't teaching after all. */
+private fun replyTeach(context: Context, ask: TeachAsk, memory: MemoryContents): FetchReply? {
+    val prefs = CritterPrefs(context)
+    val now = System.currentTimeMillis()
+    when (ask) {
+        is TeachAsk.Talk -> {
+            val from = TalkLevel.byId(prefs.talkLevel)
+            val to = talkStep(from, ask.more)
+            if (to != null) prefs.talkLevel = to.id
+            return FetchReply(talkAnswer(from, to, ask.more))
+        }
+        TeachAsk.ListTaught -> return FetchReply(listTaughtAnswer(memory.shortcuts, memory.aliases))
+        is TeachAsk.Unteach -> {
+            val (shortcut, alias) = findTaught(ask.what, memory.shortcuts, memory.aliases)
+            return when {
+                shortcut != null -> FetchReply(forgotShortcutLine(shortcut), taughtChange = { m -> m.copy(shortcuts = m.shortcuts.filter { it != shortcut }) })
+                alias != null -> FetchReply(forgotAliasLine(alias), taughtChange = { m -> m.copy(aliases = m.aliases.filter { it != alias }) })
+                else -> null // "forget my locker" is about its memory of you
+            }
+        }
+        is TeachAsk.Name -> {
+            if (!goodAlias(ask.name, ask.means)) return null
+            if (prefs.privacyActive()) return FetchReply(PRIVACY_NO_LESSONS)
+            return FetchReply(aliasAck(ask.name, ask.means), taughtChange = { m -> m.copy(aliases = addAlias(m.aliases, ask.name, ask.means, now)) })
+        }
+        is TeachAsk.WhenISay -> {
+            if (prefs.privacyActive()) return FetchReply(PRIVACY_NO_LESSONS)
+            return when (val taught = workOutTeach(ask.said)) {
+                is Taught.NewShortcut -> FetchReply(
+                    shortcutAck(taught.trigger, taught.steps),
+                    taughtChange = { m -> m.copy(shortcuts = addShortcut(m.shortcuts, taught.trigger, taught.steps, now)) },
+                )
+                is Taught.NewAlias -> FetchReply(
+                    aliasAck(taught.name, taught.means),
+                    taughtChange = { m -> m.copy(aliases = addAlias(m.aliases, taught.name, taught.means, now)) },
+                )
+                Taught.NotAllowed -> FetchReply(SHORTCUT_NOT_ALLOWED)
+                Taught.NotUnderstood -> FetchReply(SHORTCUT_NOT_UNDERSTOOD)
+            }
+        }
+    }
+}
+
+/**
+ * Runs a shortcut: each step is worked out now, by its own rules. If one would need the owner (a tap,
+ * a permission, a choice), the shortcut stops before doing anything and says which step.
+ */
+private fun runShortcut(context: Context, shortcut: Shortcut, apps: List<AppTarget>, voice: Personality): FetchReply {
+    // Do Not Disturb and the ringer need their permission first, or Android's screen for it would
+    // come up halfway through the shortcut.
+    shortcut.steps.firstOrNull { step ->
+        val request = parseFetch(step)
+        (request is FetchRequest.DoNotDisturb || request == FetchRequest.Ringer(RingerMode.Silent)) && !PhoneHands.mayQuiet(context)
+    }?.let { step ->
+        return FetchReply(
+            "Your \u201C${shortcut.trigger}\u201D shortcut needs permission to change Do Not Disturb for \u201C$step\u201D, so I didn't start it. " +
+                "Ask for that on its own once to give it, then try the shortcut again.",
+        )
+    }
+    val replies = shortcut.steps.map { step -> step to resolvePlain(context, step, apps, voice, inShortcut = true) }
+    val stuck = replies.firstOrNull { (_, r) ->
+        r.sayFirst != null || r.runNow != null || r.needsPermission != null || r.options.isNotEmpty() || r.openGuard || r.photos.isNotEmpty()
+    }
+    if (stuck != null) {
+        return FetchReply(
+            "Your \u201C${shortcut.trigger}\u201D shortcut needs you for \u201C${stuck.first}\u201D this time, so I didn't start it. " +
+                "Ask for that on its own once, then try the shortcut again.",
+        )
+    }
+    return FetchReply("") {
+        val says = ArrayList<String>()
+        for ((_, reply) in replies) {
+            val hand = reply.doNow
+            if (hand != null) {
+                val did = hand()
+                DeedLog.record(context, did.deed)
+                if (did.say.isNotBlank()) says += did.say
+            } else if (reply.say.isNotBlank()) {
+                says += reply.say
+            }
+        }
+        Did(says.joinToString(" ").ifBlank { "Done." })
+    }
 }

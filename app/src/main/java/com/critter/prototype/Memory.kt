@@ -29,7 +29,7 @@ private const val MEMORY_TEXT_LIMIT = 4000
  * Everything the critter remembers: held-back notifications (from 0.9), the owner's routine
  * (from 0.10), what the owner told it to remember (from 0.18, Remember.kt), what it did for
  * its owner (from 0.21, Hands.kt), requests to suggest again (from 0.25, Suggest.kt), and people the
- * owner asked to hear about (from 0.28, Ears.kt).
+ * owner asked to hear about (from 0.28, Ears.kt), and what it was taught: shortcuts and names (from 0.30, Teach.kt).
  */
 data class MemoryContents(
     val heldBack: List<BroughtItem> = emptyList(),
@@ -38,9 +38,11 @@ data class MemoryContents(
     val deeds: List<Deed> = emptyList(),
     val asked: List<PastAsk> = emptyList(),
     val watches: List<Watch> = emptyList(),
+    val shortcuts: List<Shortcut> = emptyList(),
+    val aliases: List<Alias> = emptyList(),
 ) {
     val isEmpty: Boolean get() = heldBack.isEmpty() && routine == RoutineMemory() && facts.isEmpty() && deeds.isEmpty() && asked.isEmpty() &&
-        watches.isEmpty()
+        watches.isEmpty() && shortcuts.isEmpty() && aliases.isEmpty()
 }
 
 /** Thrown when memory can't be read: a damaged file, the wrong key, or a newer format. */
@@ -49,9 +51,9 @@ class MemoryUnreadable(reason: String) : Exception(reason)
 /**
  * 1: held-back notifications (0.9). 2: adds the routine (0.10). 3: owed greetings (0.11). 4: what it was told to remember (0.18).
  * 5: what it did (0.21). 6: past requests, for suggestions (0.25). 7: who held-back messages are from, and people to listen out for (0.28).
- * Older files are still read.
+ * 8: shortcuts and names it was taught (0.30). Older files are still read.
  */
-private const val FORMAT_VERSION = 7
+private const val FORMAT_VERSION = 8
 
 /** Turns the memory into bytes, in the app's own format. The newest held-back items are kept first. */
 fun encodeMemory(memory: MemoryContents): ByteArray {
@@ -122,6 +124,22 @@ fun encodeMemory(memory: MemoryContents): ByteArray {
             out.writeUTF(watch.who.take(WATCH_NAME_LIMIT))
             out.writeBoolean(watch.always)
             out.writeLong(watch.since)
+        }
+        val shortcuts = memory.shortcuts.takeLast(SHORTCUTS_LIMIT)
+        out.writeInt(shortcuts.size)
+        for (shortcut in shortcuts) {
+            out.writeUTF(shortcut.trigger.take(TAUGHT_TEXT_LIMIT))
+            val steps = shortcut.steps.take(SHORTCUT_STEPS_LIMIT)
+            out.writeInt(steps.size)
+            for (step in steps) out.writeUTF(step.take(TAUGHT_TEXT_LIMIT))
+            out.writeLong(shortcut.since)
+        }
+        val aliases = memory.aliases.takeLast(ALIASES_LIMIT)
+        out.writeInt(aliases.size)
+        for (alias in aliases) {
+            out.writeUTF(alias.name.take(TAUGHT_TEXT_LIMIT))
+            out.writeUTF(alias.means.take(TAUGHT_TEXT_LIMIT))
+            out.writeLong(alias.since)
         }
     }
     return bytes.toByteArray()
@@ -210,8 +228,23 @@ fun decodeMemory(bytes: ByteArray): MemoryContents {
                 if (watchCount < 0 || watchCount > WATCHES_LIMIT) throw MemoryUnreadable("it says it listens out for $watchCount people")
                 watches = List(watchCount) { Watch(input.readUTF(), input.readBoolean(), input.readLong()) }
             }
+            var shortcuts = emptyList<Shortcut>()
+            var aliases = emptyList<Alias>()
+            if (version >= 8) {
+                val shortcutCount = input.readInt()
+                if (shortcutCount < 0 || shortcutCount > SHORTCUTS_LIMIT) throw MemoryUnreadable("it says it knows $shortcutCount shortcuts")
+                shortcuts = List(shortcutCount) {
+                    val trigger = input.readUTF()
+                    val stepCount = input.readInt()
+                    if (stepCount < 0 || stepCount > SHORTCUT_STEPS_LIMIT) throw MemoryUnreadable("it says a shortcut has $stepCount steps")
+                    Shortcut(trigger, List(stepCount) { input.readUTF() }, input.readLong())
+                }
+                val aliasCount = input.readInt()
+                if (aliasCount < 0 || aliasCount > ALIASES_LIMIT) throw MemoryUnreadable("it says it knows $aliasCount names")
+                aliases = List(aliasCount) { Alias(input.readUTF(), input.readUTF(), input.readLong()) }
+            }
             if (input.read() != -1) throw MemoryUnreadable("it has extra bytes at the end")
-            return MemoryContents(held, routine, facts, deeds, asked, watches)
+            return MemoryContents(held, routine, facts, deeds, asked, watches, shortcuts, aliases)
         }
     } catch (e: MemoryUnreadable) {
         throw e
@@ -292,6 +325,10 @@ fun describeMemory(memory: MemoryContents, critterName: String): String {
     if (memory.asked.isNotEmpty()) {
         val things = if (memory.asked.size == 1) "1 request" else "${memory.asked.size} requests"
         lines += "$critterName keeps $things you've made, to suggest as you type, below."
+    }
+    if (memory.shortcuts.isNotEmpty() || memory.aliases.isNotEmpty()) {
+        val n = memory.shortcuts.size + memory.aliases.size
+        lines += "$critterName knows ${if (n == 1) "1 thing" else "$n things"} you taught it: shortcuts and names. They're listed below, each with Forget."
     }
     if (memory.watches.isNotEmpty()) {
         val names = memory.watches.map { it.who }

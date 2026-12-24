@@ -158,7 +158,7 @@ object PhoneHands {
     }
 
     /** True when the critter may change Do Not Disturb. Having notification access is enough. */
-    private fun mayQuiet(context: Context): Boolean =
+    fun mayQuiet(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
     private fun askToQuiet(context: Context, what: String): Did {

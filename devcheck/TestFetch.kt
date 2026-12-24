@@ -444,7 +444,7 @@ fun main() {
         val threw = try { block(); false } catch (e: MemoryUnreadable) { true }
         expect(name, threw, true)
     }
-    unreadable("memory: newer version") { decodeMemory(byteArrayOf(0, 0, 0, 8, 0, 0, 0, 0)) }
+    unreadable("memory: newer version") { decodeMemory(byteArrayOf(0, 0, 0, 9, 0, 0, 0, 0)) }
     unreadable("memory: cut short") { decodeMemory(encodeMemory(memory).copyOf(30)) }
     unreadable("memory: extra bytes") { decodeMemory(encodeMemory(memory) + byteArrayOf(1)) }
     unreadable("memory: nonsense") { decodeMemory(byteArrayOf(1, 2, 3)) }
@@ -1122,10 +1122,10 @@ fun main() {
     val withDeeds = withFacts.copy(deeds = did)
     expect("memory v5: round trip", decodeMemory(encodeMemory(withDeeds)), withDeeds)
     expect("memory v5: deeds alone aren't nothing", MemoryContents(deeds = did).isEmpty, false)
-    // A file saved by 0.18 to 0.20 (format 4) is the new format without the three lists at the end (0.25 added the second, 0.28 the third).
-    // With no held-back items, format 7 adds nothing else.
-    val v7 = encodeMemory(withFacts)
-    val v4 = v7.copyOf(v7.size - 12).also { it[3] = 4 }
+    // A file saved by 0.18 to 0.20 (format 4) is the new format without the five lists at the end (0.25 added the second,
+    // 0.28 the third, 0.30 the last two). With no held-back items, format 7 adds nothing else.
+    val v8 = encodeMemory(withFacts)
+    val v4 = v8.copyOf(v8.size - 20).also { it[3] = 4 }
     expect("memory v4 still reads", decodeMemory(v4), withFacts)
     expect("memory: says it keeps the list", describeMemory(MemoryContents(deeds = did), "Rex"),
         "Rex isn't holding back any notifications.\nRex keeps a list of the last 3 things it did for you, below.")
@@ -1279,7 +1279,7 @@ fun main() {
     expect("memory v6: round trip", decodeMemory(encodeMemory(withAsked)), withAsked)
     expect("memory v6: requests alone aren't nothing", MemoryContents(asked = past).isEmpty, false)
     val six = encodeMemory(withDeeds)
-    val v5 = six.copyOf(six.size - 8).also { it[3] = 5 } // without the requests and the people listened out for (0.28)
+    val v5 = six.copyOf(six.size - 16).also { it[3] = 5 } // without the requests, the people listened out for (0.28), shortcuts and names (0.30)
     expect("memory v5 still reads", decodeMemory(v5), withDeeds)
     expect("memory: says it keeps requests", describeMemory(MemoryContents(asked = past), "Rex"),
         "Rex isn't holding back any notifications.\nRex keeps 3 requests you've made, to suggest as you type, below.")
@@ -1847,6 +1847,88 @@ fun main() {
         expect("deeds: yesterday", answerDeedsOn(deeds, 1, wed, utc, clock), "Yesterday I started a 10 minute timer and turned on the flashlight.")
         expect("deeds: Monday", answerDeedsOn(deeds, 2, wed, utc, clock), "One thing on Monday: set an alarm for 7:00 AM, at 9:00 AM.")
         expect("deeds: nothing", answerDeedsOn(deeds, 7, wed, utc, clock), "Nothing last Wednesday.")
+    }
+
+    // 0.30: teaching
+    run {
+        fun t(x: String) = parseTeach(x)
+        expect("teach: when I say", t("When I say goodnight, turn on Do Not Disturb and set an alarm for 7"),
+            TeachAsk.WhenISay("goodnight, turn on Do Not Disturb and set an alarm for 7"))
+        expect("teach: by X I mean Y", t("by Pops I mean Dad"), TeachAsk.WhenISay("Pops, I mean Dad"))
+        expect("teach: X means Y", t("Pops means my dad"), TeachAsk.Name("Pops", "dad"))
+        expect("teach: I call my dad Pops", t("I call my dad Pops"), TeachAsk.Name("Pops", "dad"))
+        expect("teach: call my mom Mama from now on", t("call my mom Mama from now on"), TeachAsk.Name("Mama", "mom"))
+        expect("teach: what have I taught you", t("What have I taught you?"), TeachAsk.ListTaught)
+        expect("teach: what shortcuts do you know", t("what shortcuts do you know"), TeachAsk.ListTaught)
+        expect("teach: be a bit quieter", t("be a bit quieter"), TeachAsk.Talk(more = false))
+        expect("teach: talk less", t("talk less please"), TeachAsk.Talk(more = false))
+        expect("teach: you talk too much", t("you talk too much"), TeachAsk.Talk(more = false))
+        expect("teach: you can talk more", t("you can talk more"), TeachAsk.Talk(more = true))
+        expect("teach: forget the goodnight shortcut", t("forget the goodnight shortcut"), TeachAsk.Unteach("goodnight"))
+        expect("teach: stop calling Dad Pops", t("stop calling Dad Pops"), TeachAsk.Unteach("Pops"))
+        expect("teach: ordinary requests aren't teaching", listOf("set a timer for 5 minutes", "call mom", "what's the weather",
+            "remember my locker is 112", "what did he say", "turn the volume down", "let me know when Mom texts").mapNotNull { t(it) },
+            emptyList<TeachAsk>())
+
+        val goodnight = workOutTeach("goodnight, turn on Do Not Disturb and set an alarm for 7")
+        expect("teach: goodnight's two steps", goodnight, Taught.NewShortcut("goodnight", listOf("turn on Do Not Disturb", "set an alarm for 7")))
+        expect("teach: no comma", workOutTeach("lights out turn off the flashlight then pause the music"),
+            Taught.NewShortcut("lights out", listOf("turn off the flashlight", "pause the music")))
+        expect("teach: quoted", workOutTeach("\u201Cgood morning\u201D what's the weather and what's the news"),
+            Taught.NewShortcut("good morning", listOf("what's the weather", "what's the news")))
+        expect("teach: three steps", (workOutTeach("bedtime, silence my phone, set an alarm for 6:30 and turn off the flashlight") as Taught.NewShortcut).steps,
+            listOf("silence my phone", "set an alarm for 6:30", "turn off the flashlight"))
+        expect("teach: one step that has 'and' in it", (workOutTeach("party time, play rock and roll") as? Taught.NewShortcut)?.steps,
+            listOf("play rock and roll"))
+        expect("teach: a name", workOutTeach("Pops, I mean Dad"), Taught.NewAlias("Pops", "Dad"))
+        expect("teach: a name, no comma", workOutTeach("Pops I mean my dad"), Taught.NewAlias("Pops", "dad"))
+        expect("teach: texts aren't allowed", workOutTeach("I'm late, text Jess I'm running late"), Taught.NotAllowed)
+        expect("teach: calls aren't allowed", workOutTeach("help, call mom"), Taught.NotAllowed)
+        expect("teach: not understood", workOutTeach("blorp, frobnicate the wibble"), Taught.NotUnderstood)
+        expect("teach: a shortcut can't name itself", workOutTeach("pause the music, pause the music") is Taught.NewShortcut, false)
+        expect("shortcut: allowed kinds", listOf("set a timer for 5 minutes", "set an alarm for 7", "turn on the flashlight", "pause the music",
+            "silence my phone", "turn on do not disturb", "what's the weather").map { shortcutStepOk(it) }, List(7) { true })
+        expect("shortcut: not allowed", listOf("call mom", "text Jess hi", "open settings", "search the web for cats").map { shortcutStepOk(it) },
+            List(4) { false })
+        expect("shortcut: ack", shortcutAck("goodnight", listOf("turn on Do Not Disturb", "set an alarm for 7")),
+            "Okay. When you say \u201Cgoodnight\u201D, I'll turn on Do Not Disturb and set an alarm for 7.")
+
+        val list1 = addShortcut(emptyList(), "goodnight", listOf("turn on Do Not Disturb"), 1L)
+        val list2 = addShortcut(list1, "Goodnight!", listOf("set an alarm for 7"), 2L)
+        expect("shortcut: same trigger is replaced", list2.map { it.steps }, listOf(listOf("set an alarm for 7")))
+        expect("shortcut: found as said", shortcutFor("Goodnight.", list2)?.since, 2L)
+        expect("shortcut: only exactly", shortcutFor("goodnight moon", list2), null)
+        expect("shortcut: only so many", (1..40).fold(emptyList<Shortcut>()) { l, i -> addShortcut(l, "s$i", listOf("pause the music"), 0L) }.size,
+            SHORTCUTS_LIMIT)
+
+        val names = addAlias(addAlias(emptyList(), "Pops", "Dad", 1L), "Nana", "Grandma Rose", 2L)
+        expect("alias: call Pops", withAliases("call Pops", names), "call Dad")
+        expect("alias: what did pops say", withAliases("what did pops say", names), "what did Dad say")
+        expect("alias: whole words only", withAliases("play some Popsicle songs", names), "play some Popsicle songs")
+        expect("alias: two at once", withAliases("text Nana that Pops is here", names), "text Grandma Rose that Dad is here")
+        expect("alias: replaced", addAlias(names, "pops", "Grandpa", 3L).map { it.name to it.means }, listOf("Nana" to "Grandma Rose", "pops" to "Grandpa"))
+        expect("alias: not a pronoun", goodAlias("him", "Dad"), false)
+        expect("alias: ack", aliasAck("Pops", "Dad"), "Okay. When you say Pops, I'll know you mean Dad.")
+        expect("taught: find", findTaught("Goodnight", list2, names).let { (s, a) -> (s != null) to (a != null) }, true to false)
+        expect("taught: find a name", findTaught("pops", list2, names).second?.means, "Dad")
+        expect("taught: list", listTaughtAnswer(list2, names),
+            "3 things. \u201CGoodnight!\u201D: set an alarm for 7. Pops means Dad. Nana means Grandma Rose.")
+        expect("taught: nothing", listTaughtAnswer(emptyList(), emptyList()).startsWith("Nothing yet"), true)
+
+        expect("talk: quieter", talkStep(TalkLevel.Important, more = false), TalkLevel.Silent)
+        expect("talk: already quiet", talkStep(TalkLevel.Silent, more = false), null)
+        expect("talk: more", talkStep(TalkLevel.Silent, more = true), TalkLevel.Important)
+        expect("talk: answer", talkAnswer(TalkLevel.Important, TalkLevel.Silent, false).startsWith("Okay, quieter."), true)
+
+        // Memory format 8 keeps them, and a format 7 file (0.28's) still opens.
+        val m8 = MemoryContents(shortcuts = list2, aliases = names, watches = listOf(Watch("Mom", false, 5L)),
+            heldBack = listOf(BroughtItem("k", "com.x", "X", "Dad", "hi", 7L, NoticeLevel.HeldBack, true, null, sender = "Dad")))
+        val back8 = decodeMemory(encodeMemory(m8))
+        expect("memory 8: shortcuts and names", back8.shortcuts to back8.aliases, list2 to names)
+        expect("memory 8: taught alone isn't empty", MemoryContents(aliases = names).isEmpty, false)
+        val plain = encodeMemory(m8.copy(shortcuts = emptyList(), aliases = emptyList()))
+        val v7 = plain.copyOf(plain.size - 8).also { it[3] = 7 }
+        expect("memory 7 still opens", decodeMemory(v7), m8.copy(shortcuts = emptyList(), aliases = emptyList()))
     }
 
     // So the JSON can be checked by another tool in Claude's workspace.

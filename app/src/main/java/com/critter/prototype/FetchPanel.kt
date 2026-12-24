@@ -212,6 +212,7 @@ fun FetchPanel(
             } else {
                 result.memoryChange?.let { change -> MemoryVault.update(context) { it.copy(facts = change(it.facts)) } }
                 result.watchChange?.let { change -> MemoryVault.update(context) { it.copy(watches = change(it.watches)) } }
+                result.taughtChange?.let { change -> MemoryVault.update(context) { change(it) } }
                 // Answers that are the whole job (the weather, "what can you do?", photos found) count as worked.
                 val kept = toKeep?.let { parseFetch(it) }
                 if (kept == FetchRequest.Weather || kept == FetchRequest.News || kept == FetchRequest.WhatDidYouDo ||

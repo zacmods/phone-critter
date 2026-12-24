@@ -65,6 +65,32 @@ fun MemorySection(critterName: String, brain: CritterBrain? = null) {
             "Then ask: \"what's my locker number?\" To forget one, tap Forget here, or say \"forget my locker\".",
         style = MaterialTheme.typography.bodySmall,
     )
+    // What you taught it (0.30): shortcuts and names, each with Forget.
+    Text("What you taught $critterName", style = MaterialTheme.typography.bodyLarge)
+    val shortcuts = MemoryVault.contents.shortcuts
+    val aliases = MemoryVault.contents.aliases
+    for (shortcut in shortcuts) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(taughtLines(listOf(shortcut), emptyList()).first(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { MemoryVault.update(context) { it.copy(shortcuts = it.shortcuts.filter { s -> s != shortcut }) } }) {
+                Text("Forget")
+            }
+        }
+    }
+    for (alias in aliases) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(taughtLines(emptyList(), listOf(alias)).first(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { MemoryVault.update(context) { it.copy(aliases = it.aliases.filter { a -> a != alias }) } }) {
+                Text("Forget")
+            }
+        }
+    }
+    Text(
+        "Teach it in the ask bar: \"when I say goodnight, turn on Do Not Disturb and set an alarm for 7\", " +
+            "or \"when I say Pops, I mean Dad\". Shortcuts hold timers, alarms, music, the flashlight, the ringer, " +
+            "Do Not Disturb, the weather and the news. \"Be a bit quieter\" and \"you can talk more\" change how much it speaks.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     // What it did for you, newest first.
     val deeds = MemoryVault.contents.deeds.sortedByDescending { it.at }
     if (deeds.isNotEmpty()) {
