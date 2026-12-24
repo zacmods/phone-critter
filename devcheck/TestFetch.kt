@@ -1749,6 +1749,106 @@ fun main() {
             Triple(listOf("there" to null), listOf("my locker is 42"), emptyList<Watch>()))
     }
 
+    // 0.29: knows when, and matches by meaning
+    run {
+        val utc = java.time.ZoneId.of("UTC")
+        fun at(m: Int, d: Int, y: Int = 2026, h: Int = 12) = java.time.LocalDateTime.of(y, m, d, h, 0).atZone(utc).toInstant().toEpochMilli()
+        val mon = java.time.LocalDate.of(2026, 12, 21)
+        val wed = java.time.LocalDate.of(2026, 12, 23)
+        fun day(said: String, told: java.time.LocalDate = mon) = findDay(said, told)?.date?.toString()
+        expect("dates: Thursday", day("my appointment is Thursday at 3"), "2026-12-24")
+        expect("dates: next Thursday", day("dinner with Sam next Thursday"), "2026-12-31")
+        expect("dates: Monday said on a Monday", day("the meeting is Monday"), "2026-12-21")
+        expect("dates: last Friday", day("I paid him last Friday"), "2026-12-18")
+        expect("dates: tomorrow", day("pick up the parcel tomorrow"), "2026-12-22")
+        expect("dates: day after tomorrow", day("the plumber comes the day after tomorrow"), "2026-12-23")
+        expect("dates: yesterday", day("I lent Jo $20 yesterday"), "2026-12-20")
+        expect("dates: in 3 days", day("the package comes in 3 days"), "2026-12-24")
+        expect("dates: in two weeks", day("results in two weeks"), "2027-01-04")
+        expect("dates: Jan 5", day("my flight is Jan 5"), "2027-01-05")
+        expect("dates: January 5th", day("my flight is on January 5th"), "2027-01-05")
+        expect("dates: 5th of January", day("my flight is the 5th of January"), "2027-01-05")
+        expect("dates: 1/5", day("the flight is 1/5"), "2027-01-05")
+        expect("dates: the 28th", day("rent is due on the 28th"), "2026-12-28")
+        expect("dates: the 3rd is next month", day("rent is due on the 3rd"), "2027-01-03")
+        expect("dates: with a year", day("my passport expires March 3, 2028"), "2028-03-03")
+        expect("dates: Christmas Eve", day("the party is on Christmas Eve"), "2026-12-24")
+        expect("dates: tues.", day("yoga is Tues. at 6"), "2026-12-22")
+        expect("dates: the first one named", day("the dentist moved from Friday to Thursday"), "2026-12-25")
+        expect("dates: none named", listOf("my locker is 112", "I parked on level 3", "I may be late", "my bike lock is 4471",
+            "we sat down", "the sun is out", "add 1/2 cup of sugar", "my shoe size is 9", "Mom's number is 555 0134").mapNotNull { day(it) },
+            emptyList<String>())
+        expect("dates: a birthday comes round again", findDay("Mum's birthday is March 3", mon)?.yearly, true)
+        expect("dates: an appointment doesn't", findDay("my dentist is on March 3", mon)?.yearly, false)
+
+        fun named(d: String, yearly: Boolean = false) = NamedDay(java.time.LocalDate.parse(d), yearly)
+        expect("day sentence: tomorrow", daySentence(named("2026-12-24"), wed), "That's tomorrow, Thursday, Dec 24.")
+        expect("day sentence: today", daySentence(named("2026-12-23"), wed), "That's today.")
+        expect("day sentence: in days", daySentence(named("2026-12-28"), wed), "That's Monday, Dec 28, in 5 days.")
+        expect("day sentence: passed", daySentence(named("2026-12-18"), wed), "That was Friday, Dec 18, 5 days ago.")
+        expect("day sentence: yesterday", daySentence(named("2026-12-22"), wed), "That was yesterday, Tuesday, Dec 22.")
+        expect("day sentence: a birthday comes round", daySentence(named("2026-03-03", yearly = true), wed),
+            "That's Wednesday, Mar 3, 2027, in about 2 months.")
+        expect("day sentence: months", daySentence(named("2027-06-01"), wed), "That's Tuesday, Jun 1, 2027, in about 5 months.")
+        expect("days to go", listOf(daysToGo(named("2026-12-28"), wed), daysToGo(named("2026-12-24"), wed), daysToGo(named("2026-12-23"), wed)),
+            listOf("5 days", "1 day: it's tomorrow", "It's today"))
+        expect("told when", listOf(at(12, 23, h = 8), at(12, 22), at(12, 21), at(12, 1), at(12, 1, 2025)).map { toldWhen(it, at(12, 23), utc) },
+            listOf(null, "yesterday", "on Monday", "on Dec 1", "on Dec 1, 2025"))
+
+        val facts = listOf(
+            Fact(at(12, 21), "I parked on level 3"),
+            Fact(at(12, 21, h = 13), "my dentist appointment is Thursday at 3"),
+            Fact(at(12, 1), "Mum's birthday is March 3"),
+            Fact(at(12, 22), "my car keys are in the blue bowl"),
+            Fact(at(12, 23, h = 9), "my locker is 112"),
+            Fact(at(12, 20), "my bike lock is 4471"),
+        )
+        fun recalled(q: String) = recall(q, facts).map { it.said }
+        expect("meaning: leave the car", recalled("where did I leave the car?"), listOf("I parked on level 3"))
+        expect("meaning: car keys", recalled("where are my car keys"), listOf("my car keys are in the blue bowl"))
+        expect("meaning: keys", recalled("where did I put my keys"), listOf("my car keys are in the blue bowl"))
+        expect("meaning: checkup", recalled("when is my checkup"), listOf("my dentist appointment is Thursday at 3"))
+        expect("meaning: mom is mum", recalled("when is mom's birthday"), listOf("Mum's birthday is March 3"))
+        expect("meaning: mother", recalled("when's my mother's birthday"), listOf("Mum's birthday is March 3"))
+        expect("meaning: not a wifi password from a bike lock", recalled("what's the wifi password"), emptyList<String>())
+        expect("meaning: bike code", recalled("what's the code for my bike"), listOf("my bike lock is 4471"))
+        expect("meaning: nothing about the weather", recalled("what's the weather"), emptyList<String>())
+
+        fun says(ask: String, voice: Personality = Personality.Calm) =
+            answerMemory(parseMemoryAsk(ask)!!, facts, at(12, 23, h = 15), false, "Rex", voice, utc)?.say
+        expect("when: told on Monday", says("where did I leave the car?"), "You told me on Monday that you parked on level 3.")
+        expect("when: told today says nothing of when", says("what's my locker number"), "You told me your locker is 112.")
+        expect("when: and the day it names", says("when is my appointment?"),
+            "You told me on Monday that your dentist appointment is Thursday at 3. That's tomorrow, Thursday, Dec 24.")
+        expect("when: the roadmap's question", says("when did I say my appointment was?"),
+            "You told me on Monday that your dentist appointment is Thursday at 3. That's tomorrow, Thursday, Dec 24.")
+        expect("when: Bouncy", says("where did I leave the car?", Personality.Bouncy), "You told me on Monday that you parked on level 3!")
+        expect("when: Dry", says("where did I leave the car?", Personality.Dry), "You parked on level 3. You told me on Monday. You're welcome.")
+        expect("when: how many days", says("how many days until my appointment?"),
+            "1 day: it's tomorrow. Your dentist appointment is Thursday at 3: Thursday, Dec 24.")
+        expect("when: how long until a birthday", says("how long until mom's birthday"),
+            "70 days. Mum's birthday is March 3: Wednesday, Mar 3, 2027.")
+        expect("when: a birthday comes round", says("when is mum's birthday"),
+            "You told me on Dec 1 that Mum's birthday is March 3. That's Wednesday, Mar 3, 2027, in about 2 months.")
+        expect("when did I tell you: parse", parseMemoryAsk("when did I tell you about my locker?"), MemoryAsk.WhenTold("my locker"))
+        expect("when did I tell you: mention", parseMemoryAsk("when did I mention the bike lock"), MemoryAsk.WhenTold("the bike lock"))
+        expect("when did I say is a question", parseMemoryAsk("when did I say my appointment was") is MemoryAsk.Question, true)
+        expect("when did I tell you: answer", says("when did I tell you about the car keys?"), "You told me yesterday: your car keys are in the blue bowl.")
+        expect("when did I tell you: today", says("when did I tell you about my locker"), "You told me today: your locker is 112.")
+        expect("when did I tell you: nothing", says("when did I tell you about my passport")?.contains("passport"), true)
+
+        val deeds = listOf(Deed(at(12, 22, h = 9), "Started a 10 minute timer"), Deed(at(12, 22, h = 18), "Turned on the flashlight"),
+            Deed(at(12, 21, h = 7), "Set an alarm for 7:00 AM"), Deed(at(12, 23, h = 8), "Paused the music"))
+        val clock = { _: Long -> "9:00 AM" }
+        expect("deeds day: yesterday", parseDeedsDay("What did you do yesterday?", wed), 1)
+        expect("deeds day: on Monday", parseDeedsDay("what did you do on Monday", wed), 2)
+        expect("deeds day: last Wednesday is a week ago", parseDeedsDay("what did you do last Wednesday", wed), 7)
+        expect("deeds day: today isn't one", parseDeedsDay("what did you do today", wed), null)
+        expect("deeds: yesterday", answerDeedsOn(deeds, 1, wed, utc, clock), "Yesterday I started a 10 minute timer and turned on the flashlight.")
+        expect("deeds: Monday", answerDeedsOn(deeds, 2, wed, utc, clock), "One thing on Monday: set an alarm for 7:00 AM, at 9:00 AM.")
+        expect("deeds: nothing", answerDeedsOn(deeds, 7, wed, utc, clock), "Nothing last Wednesday.")
+    }
+
     // So the JSON can be checked by another tool in Claude's workspace.
     java.io.File(System.getProperty("java.io.tmpdir"), "critter_tools.json").writeText("[" + brainTools.joinToString(",") { it.json } + "]")
     java.io.File(System.getProperty("java.io.tmpdir"), "critter_tools_v3.json").writeText("[" + brainToolsV3.joinToString(",") { it.json } + "]")

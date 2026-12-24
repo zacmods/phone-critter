@@ -306,10 +306,18 @@ fun alreadyRememberLine(style: Personality, you: String): String = when (style) 
 }
 
 /** [joined] is one fact or several said back: "your locker is 112, and your bike lock is 4471". */
-fun toldLine(style: Personality, joined: String): String = when (style) {
-    Personality.Calm -> "You told me $joined."
-    Personality.Bouncy -> "You told me $joined!"
-    Personality.Dry -> "${joined.capitalized()}. You're welcome."
+/** [whenTold] (0.29): "yesterday", "on Monday"; null when it was today. */
+fun toldLine(style: Personality, joined: String, whenTold: String? = null): String {
+    if (whenTold == null) return when (style) {
+        Personality.Calm -> "You told me $joined."
+        Personality.Bouncy -> "You told me $joined!"
+        Personality.Dry -> "${joined.capitalized()}. You're welcome."
+    }
+    return when (style) {
+        Personality.Calm -> "You told me $whenTold that $joined."
+        Personality.Bouncy -> "You told me $whenTold that $joined!"
+        Personality.Dry -> "${joined.capitalized()}. You told me $whenTold. You're welcome."
+    }
 }
 
 fun forgotLine(style: Personality, joined: String): String = when (style) {

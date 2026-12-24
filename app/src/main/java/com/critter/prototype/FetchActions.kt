@@ -360,6 +360,12 @@ private fun resolvePlain(context: Context, text: String, apps: List<AppTarget>, 
     // of its memories answers goes on to the rules and the brain like any other request.
     val facts = MemoryVault.load(context).facts
     // Questions about the critter itself aren't questions about the owner's memories.
+    // From 0.29: "what did you do yesterday?" or "...on Monday?"
+    parseDeedsDay(text, java.time.LocalDate.now())?.let { back ->
+        val clock = java.text.SimpleDateFormat("h:mm a", Locale.getDefault())
+        val zone = java.time.ZoneId.systemDefault()
+        return FetchReply(answerDeedsOn(MemoryVault.load(context).deeds, back, java.time.LocalDate.now(zone), zone) { clock.format(java.util.Date(it)) })
+    }
     parseFetch(text).let { about ->
         if (about == FetchRequest.WhatDidYouDo || about == FetchRequest.WhatCanYouDo) return resolveRequest(context, about, cleaned, apps)
     }

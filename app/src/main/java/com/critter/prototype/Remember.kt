@@ -4,6 +4,10 @@ package com.critter.prototype
 // The first memory of the owner (decided Nov 11, 2026): only what they tell it, all of it visible in
 // Controls → Memory, each one deletable, and all of it gone with Forget everything.
 // Pure Kotlin, so the logic tests can check it. The facts are kept in the encrypted memory (Memory.kt).
+// From 0.29 it matches by meaning ("where did I leave the car?" finds "I parked on level 3"), says
+// when it was told, and works out the days named in a memory (Dates.kt).
+
+import java.time.ZoneId
 
 /** One thing the owner asked it to remember, in their own words ("my locker is 112"). [id] is when. */
 data class Fact(val id: Long, val said: String)
@@ -19,6 +23,8 @@ sealed interface MemoryAsk {
     data object ForgetAll : MemoryAsk
     data object ListAll : MemoryAsk
     data class Question(val asked: String) : MemoryAsk
+    /** "When did I tell you about my appointment?" (0.29) */
+    data class WhenTold(val about: String) : MemoryAsk
 }
 
 private fun rx(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
@@ -37,6 +43,10 @@ private val listA = rx(
     """^(?:what do you (?:remember|know)(?: about me)?|what (?:have|did) i (?:tell|told) you(?: to remember)?|what are you remembering""" +
         """|(?:list|show|show me) (?:my |your )?(?:memories|notes|what you remember)|what things do you remember)$"""
 )
+private val whenToldA = rx(
+    """^when (?:did|have) i (?:tell|told) you(?: about| that)? (.+)$|^when did i (?:mention|bring up)(?: that)? (.+?)(?: to you)?$|""" +
+        """^when did you (?:learn|find out|hear)(?: about| that)? (.+)$"""
+)
 private val questionStart = rx(
     """^(?:what|what'?s|whats|when|when'?s|where|where'?s|who|who'?s|which|how|how'?s|do you know|did i|is my|are my|was my|tell me|remind me what|remind me when|remind me where)\b"""
 )
@@ -46,6 +56,10 @@ fun parseMemoryAsk(input: String): MemoryAsk? {
     val s = cleanRequest(input)
     if (s.isEmpty()) return null
     if (listA.matches(s)) return MemoryAsk.ListAll
+    whenToldA.find(s)?.let { m ->
+        val about = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        if (about.isNotEmpty()) return MemoryAsk.WhenTold(about)
+    }
     if (forgetAllA.matches(s)) return MemoryAsk.ForgetAll
     forgetA.find(s)?.let { m ->
         val about = m.groupValues[1].trim()
@@ -95,7 +109,62 @@ private val unimportant = setOf(
     "remember", "know", "tell", "remind", "again", "about", "please", "can", "could", "would", "will", "said", "say", "told",
     "put", "left", "keep", "kept", "there", "here", "with", "from", "by", "so", "just", "s", "thing", "things", "name",
     "get", "go", "going", "have", "has", "had", "need", "want", "make", "take", "set", "turn", "open", "up", "out", "now",
+    // From 0.29: words about finding things and counting days, which say nothing about what's asked for.
+    "leave", "placed", "place", "stored", "stash", "stashed", "hid", "hide", "hidden", "find", "found", "many", "much", "long",
+    "until", "till", "til", "day", "days", "week", "weeks", "away", "soon", "mention", "mentioned",
 )
+
+// ---- matching by meaning (0.29) ----
+
+/**
+ * Words that mean the same thing here, so a question finds a memory said differently:
+ * "car" and "parked", "checkup" and "dentist", "Mum" and "Mom". Each group is one meaning.
+ * A word can be in more than one group ("vet": an appointment and a pet).
+ */
+private val meaningGroups: List<List<String>> = listOf(
+    listOf("car", "cars", "vehicle", "truck", "van", "suv", "jeep", "auto", "park", "parked", "parking", "garage", "driveway"),
+    listOf("key", "keys", "keyring", "keychain", "fob"),
+    listOf("appointment", "appt", "doctor", "dr", "gp", "dentist", "dental", "checkup", "physio", "physiotherapy", "therapist",
+        "therapy", "orthodontist", "optometrist", "optician", "vet", "clinic", "hospital", "surgery", "meeting", "interview"),
+    listOf("birthday", "bday", "born"),
+    listOf("anniversary", "wedding", "married"),
+    listOf("phone", "cell", "mobile"), // not "number": "locker number" isn't a phone
+    listOf("wifi", "router", "network", "internet"),
+    listOf("passport", "visa"),
+    listOf("license", "licence", "id"),
+    listOf("glasses", "specs", "spectacles", "sunglasses"),
+    listOf("wallet", "purse"),
+    listOf("medicine", "meds", "medication", "pill", "pills", "tablet", "tablets", "prescription", "dose", "inhaler", "insulin"),
+    listOf("flight", "flights", "plane", "airport", "airline", "fly", "flying", "boarding"),
+    listOf("train", "bus", "subway", "metro", "tube", "tram"),
+    listOf("trash", "garbage", "bin", "bins", "rubbish", "recycling", "recycle"),
+    listOf("school", "class", "classes", "lesson", "lessons", "homework", "exam"),
+    listOf("practice", "training", "game", "match", "rehearsal"),
+    listOf("allergy", "allergies", "allergic"),
+    listOf("address", "live", "lives", "street", "house", "apartment", "flat"),
+    listOf("owe", "owes", "owed", "borrow", "borrowed", "lend", "lent", "loan", "debt"),
+    listOf("dog", "dogs", "puppy", "cat", "cats", "kitten", "pet", "pets", "vet"),
+    listOf("mom", "mum", "mother", "mommy", "mama", "ma"),
+    listOf("dad", "father", "daddy", "papa", "pa", "pop"),
+    listOf("grandma", "granny", "nan", "nana", "grandmother", "gran"),
+    listOf("grandpa", "grandad", "granddad", "grandfather", "gramps"),
+    listOf("wife", "husband", "partner", "spouse"),
+    listOf("gift", "gifts", "present", "presents"),
+    listOf("movie", "movies", "film", "films"),
+    listOf("favorite", "favourite", "fave"),
+    listOf("lunch", "dinner", "breakfast", "meal"),
+    listOf("code", "combination", "pin", "password", "passcode", "lock"),
+    listOf("hotel", "room", "booking", "reservation"),
+    listOf("work", "job", "office", "shift"),
+)
+
+private val meaningsOf: Map<String, Set<String>> = HashMap<String, MutableSet<String>>().also { map ->
+    meaningGroups.forEachIndexed { i, group -> for (word in group) map.getOrPut(stem(word)) { HashSet() } += "#$i" }
+}
+
+/** Each word that carries meaning, as itself plus what it means: "car" → {car, #0}. */
+fun wordSenses(text: String): List<Set<String>> =
+    keyWords(text).map { word -> setOf(word) + meaningsOf[word].orEmpty() }
 
 /** The words that carry the meaning, lightly trimmed so "parked" finds "park". */
 fun keyWords(text: String): Set<String> =
@@ -113,18 +182,34 @@ private fun stem(word: String): String = when {
     else -> word
 }
 
-/** The memories that answer [question], best first. Empty when none fits well enough. */
+/**
+ * The memories that answer [question], best first. Empty when none fits well enough.
+ * From 0.29 a word counts if it, or a word meaning the same thing, is in the memory. To get in, a
+ * memory needs half the question's words, with a same-meaning word counting a little less than the
+ * word itself. Among those, the one answering most of the question wins, then the one the question
+ * explains most of ("the car" is more "I parked on level 3" than "my car keys are in the bowl").
+ */
 fun recall(question: String, facts: List<Fact>): List<Fact> {
-    val asked = keyWords(question)
+    val asked = wordSenses(question)
     if (asked.isEmpty()) return emptyList()
+    val askedAll = asked.flatten().toSet()
+    class Scored(val fact: Fact, val enter: Double, val hits: Int, val explained: Double)
     val scored = facts.map { fact ->
-        val has = keyWords(fact.said)
-        val hits = asked.count { it in has }
-        fact to hits.toFloat() / asked.size
-    }.filter { (_, score) -> score >= 0.5f }
+        val words = wordSenses(fact.said)
+        val has = words.flatten().toSet()
+        var enter = 0.0
+        var hits = 0
+        for (senses in asked) {
+            if (senses.first() in has) { enter += 1.0; hits++ } else if (senses.any { it in has }) { enter += 0.9; hits++ }
+        }
+        val explained = if (words.isEmpty()) 0.0 else words.count { w -> w.any { it in askedAll } }.toDouble() / words.size
+        Scored(fact, enter / asked.size, hits, explained)
+    }.filter { it.enter >= 0.5 }
     if (scored.isEmpty()) return emptyList()
-    val best = scored.maxOf { it.second }
-    return scored.filter { it.second == best }.sortedByDescending { it.first.id }.map { it.first }.take(3)
+    val most = scored.maxOf { it.hits }
+    val top = scored.filter { it.hits == most }
+    val best = top.maxOf { it.explained }
+    return top.filter { it.explained == best }.sortedByDescending { it.fact.id }.map { it.fact }.take(3)
 }
 
 /** "what's my locker number", "where did I park": a question about the owner's own things, not "how do I...". */
@@ -171,6 +256,7 @@ fun answerMemory(
     privateNow: Boolean,
     critterName: String,
     voice: Personality = Personality.Default,
+    zone: ZoneId = ZoneId.systemDefault(),
 ): MemoryAnswer? =
     when (ask) {
         is MemoryAsk.Remember -> {
@@ -209,8 +295,36 @@ fun answerMemory(
         }
         is MemoryAsk.Question -> {
             val found = recall(ask.asked, facts)
-            if (found.isEmpty()) null else MemoryAnswer(toldLine(voice, joinSaid(found)))
+            if (found.isEmpty()) null else MemoryAnswer(answerWithWhen(ask.asked, found, now, zone, voice))
+        }
+        is MemoryAsk.WhenTold -> {
+            val found = recall(ask.about, facts)
+            if (found.isEmpty()) {
+                MemoryAnswer(nothingAboutLine(voice, youForm(ask.about)))
+            } else {
+                val fact = found.first()
+                val told = toldWhen(fact.id, now, zone) ?: "today"
+                MemoryAnswer("You told me $told: ${youForm(fact.said)}.")
+            }
         }
     }
+
+private val howLongUntil = rx("""^how (?:many (?:more )?(?:days|weeks|sleeps)|long)(?: is it| are there| left| to go)?(?: (?:until|till|til|to|before|'til))\b""")
+
+/**
+ * The answer to a question its memories answer. With one memory: when it was told, if not today, and
+ * the day it names worked out against today. "How many days until...?" gets the count first.
+ */
+fun answerWithWhen(asked: String, found: List<Fact>, now: Long, zone: ZoneId, voice: Personality): String {
+    if (found.size != 1) return toldLine(voice, joinSaid(found))
+    val fact = found[0]
+    val today = dayOf(now, zone)
+    val day = findDay(fact.said, dayOf(fact.id, zone))
+    if (day != null && howLongUntil.containsMatchIn(cleanRequest(asked))) {
+        return "${daysToGo(day, today)}. ${youForm(fact.said).replaceFirstChar { it.uppercase() }}: ${dayName(upcoming(day, today), today)}."
+    }
+    val line = toldLine(voice, joinSaid(found), toldWhen(fact.id, now, zone))
+    return if (day == null) line else "$line ${daySentence(day, today)}"
+}
 
 // For a personal question it has no memory for: dontRememberLine, in Personality.kt.

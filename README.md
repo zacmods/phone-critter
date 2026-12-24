@@ -1,8 +1,51 @@
-# Critter: Prototype 0.28
+# Critter: Prototype 0.29
 
-Ears: it knows who a message is from, answers follow-up questions about it ("what did he say?"), replies for you ("tell him sounds good"), and tells you when someone you asked about writes ("let me know when Mom texts"). No new brain file: brain v3 stays.
+It remembers by meaning and knows when: "where did I leave the car?" finds "I parked on level 3", answers say when you told it, and a day named in a memory is worked out against today. Also "what did you do yesterday?" Built on 0.28 (Ears). No new brain file: brain v3 stays.
 
-## New in 0.28: Ears
+## New in 0.29: knows when, and matches by meaning
+
+### Why
+
+The roadmap's "Remembers, and knows when": "When did I say my appointment was?" "Where did I put that?" Until now it only answered when the words matched, and never said when it was told. The talking brain test (Nov 15) missed both too: "where did I leave the car?" with the memory "parked", and which day it was told something. Each memory already kept when it was told, so this needed no change to the memory file.
+
+### What changed
+
+- **Matches by meaning.** Words that mean the same thing here count together: "car" and "parked", "checkup" and "dentist appointment", "Mum" and "Mom", "keys" and "fob", "code" and "lock", and about 30 more groups (Remember.kt lists them). It ranks by how much of the question a memory answers, then by how much of the memory the question explains, so "where did I leave the car?" picks "I parked on level 3" over "my car keys are in the blue bowl". A same-meaning word counts a little less for getting in at all, so "what's the wifi password?" won't answer with a bike lock code.
+- **Says when you told it**, if it wasn't today: "You told me on Monday that you parked on level 3." Calm, Bouncy and Dry each word it their way.
+- **Works out the day a memory names**, from the day it was told: "my appointment is Thursday at 3", told on Monday and asked on Wednesday, adds "That's tomorrow, Thursday, Dec 24." It understands today, tomorrow, yesterday, weekdays ("next Thursday" is the following week's), "in 3 days", "Jan 5", "the 5th of January", "1/5", "the 28th", a year, and Christmas, New Year, Halloween and Valentine's. Birthdays and holidays come round again each year.
+- **"How many days until my appointment?"**: "1 day: it's tomorrow. Your dentist appointment is Thursday at 3: Thursday, Dec 24."
+- **"When did I tell you about my locker?"**: "You told me yesterday: your locker is 112."
+- **"What did you do yesterday?"**, "...on Monday?", "...last Wednesday?", from its list of what it did.
+- **Controls → Memory** shows when each thing was told ("Told on Monday").
+
+### Test steps (on the A15 or the emulator, never the Note 10+)
+
+1. Install. Controls → For testing should say "Prototype 0.29".
+2. "Remember I parked on level 3", then "where did I leave the car?" It should answer with level 3.
+3. "Remember my dentist appointment is" followed by a day this week, then "when is my checkup?" and "how many days until my appointment?"
+4. The next day, ask again: it should say "You told me yesterday", and the day should have moved on ("That's today").
+5. "Remember Mum's birthday is" and a date, then "when is mom's birthday?"
+6. "What did you do yesterday?"
+7. Controls → Memory: each memory has a "Told …" line.
+
+### What I'm unsure of
+
+- **The meaning groups are a hand-made list**, so they cover common things (cars, keys, appointments, family, medicine, travel and so on) and miss others. Tell me what it misses and I'll add to them.
+- **"Next Thursday"** means the Thursday of the following week. Some people mean the very next Thursday; say if the A15's owner does.
+- **Dates are read US style**: 1/5 is January 5.
+
+### What to send Claude
+
+- Questions it answered wrongly or didn't find, with the memory they should have found.
+
+### How it works
+
+- `Dates.kt` (new, pure Kotlin with java.time, with tests): `findDay()` reads the day a memory names, counted from the day it was told; `daySentence()`, `daysToGo()`, `upcoming()` (a yearly day moves to its next time round), `dayName()`, `toldWhen()`; and `parseDeedsDay()` and `answerDeedsOn()` for other days.
+- `Remember.kt`: `meaningGroups` and `wordSenses()`; `recall()` ranks as above; `MemoryAsk.WhenTold`; `answerWithWhen()`. No memory format change: a memory's `id` has always been when it was told.
+- `Personality.kt`: `toldLine()` takes when it was told. `FetchActions.kt`: deeds on another day. `MemoryPanel.kt`: the "Told …" line.
+- devcheck: `Dates.kt` joins the logic tests, with 62 new checks.
+
+## From 0.28: Ears
 
 ### Why
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.critter.prototype"
         minSdk = 29          // Android 10
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.28"
+        versionCode = 44
+        versionName = "0.29"
     }
 
     buildTypes {

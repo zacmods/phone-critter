@@ -1,6 +1,7 @@
 package com.critter.prototype
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
@@ -46,7 +47,14 @@ fun MemorySection(critterName: String, brain: CritterBrain? = null) {
     val facts = MemoryVault.contents.facts.sortedByDescending { it.id }
     for (fact in facts) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(factLine(fact), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            // From 0.29, when it was told.
+            Column(modifier = Modifier.weight(1f)) {
+                Text(factLine(fact), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Told " + (toldWhen(fact.id, System.currentTimeMillis(), java.time.ZoneId.systemDefault()) ?: "today"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             TextButton(onClick = { MemoryVault.update(context) { it.copy(facts = it.facts.filterNot { f -> f.id == fact.id }) } }) {
                 Text("Forget")
             }
