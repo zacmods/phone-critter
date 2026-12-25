@@ -123,8 +123,11 @@ fun teachSplits(said: String): List<Pair<String, String>> {
     return (1 until minOf(words.size, 5)).map { n -> words.take(n).joinToString(" ") to words.drop(n).joinToString(" ") }
 }
 
-/** What's said to run a shortcut, the way it's compared: lowercase, no punctuation. */
-fun triggerKey(said: String): String = normalizeName(cleanRequest(said).trimEnd('.', '!', '?'))
+/**
+ * What's said to run a shortcut, the way it's compared: lowercase, letters and digits only, no spaces.
+ * Speech can hear "goodnight" as "good night" or "Good-night!", and they're all the same (0.30.2).
+ */
+fun triggerKey(said: String): String = normalizeName(cleanRequest(said)).filter { it.isLetterOrDigit() }
 
 /** The shortcut [said] runs, if it's exactly one of them. */
 fun shortcutFor(said: String, shortcuts: List<Shortcut>): Shortcut? {

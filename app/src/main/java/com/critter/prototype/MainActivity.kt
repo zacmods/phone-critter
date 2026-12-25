@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Shown in the Controls panel, so it's easy to tell which build is running. */
-const val PROTOTYPE_VERSION = "0.30.1"
+const val PROTOTYPE_VERSION = "0.30.2"
 
 /** Goes up each time the Home button is pressed while the critter's screen is up (0.25). */
 object HomePress {

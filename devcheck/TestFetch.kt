@@ -1898,6 +1898,10 @@ fun main() {
         expect("shortcut: same trigger is replaced", list2.map { it.steps }, listOf(listOf("set an alarm for 7")))
         expect("shortcut: found as said", shortcutFor("Goodnight.", list2)?.since, 2L)
         expect("shortcut: only exactly", shortcutFor("goodnight moon", list2), null)
+        expect("shortcut: heard as two words", shortcutFor("Good night", list2)?.since, 2L)
+        expect("shortcut: taught as two words, said as one", shortcutFor("goodnight", addShortcut(emptyList(), "good night", listOf("pause the music"), 3L))?.since, 3L)
+        expect("shortcut: hyphen", shortcutFor("Good-night!", list2)?.since, 2L)
+        expect("shortcut: two words replace one", addShortcut(list2, "good night", listOf("pause the music"), 4L).size, 1)
         expect("shortcut: only so many", (1..40).fold(emptyList<Shortcut>()) { l, i -> addShortcut(l, "s$i", listOf("pause the music"), 0L) }.size,
             SHORTCUTS_LIMIT)
 
