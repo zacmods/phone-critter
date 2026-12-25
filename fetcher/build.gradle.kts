@@ -20,6 +20,18 @@ android {
         versionName = "0.11"
     }
 
+    // On GitHub, the build is handed Zac's Android Studio debug key (CRITTER_DEBUG_KEYSTORE, from the
+    // repository secret), so its APKs install over the ones Android Studio put on the phone. On his PC
+    // it isn't set, and Android Studio signs with that same key as always.
+    System.getenv("CRITTER_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

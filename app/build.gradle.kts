@@ -14,8 +14,20 @@ android {
         applicationId = "com.critter.prototype"
         minSdk = 29          // Android 10
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.30"
+        versionCode = 46
+        versionName = "0.30.1"
+    }
+
+    // On GitHub, the build is handed Zac's Android Studio debug key (CRITTER_DEBUG_KEYSTORE, from the
+    // repository secret), so its APKs install over the ones Android Studio put on the phone. On his PC
+    // it isn't set, and Android Studio signs with that same key as always.
+    System.getenv("CRITTER_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

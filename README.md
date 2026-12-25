@@ -1,8 +1,14 @@
-# Critter: Prototype 0.30
+# Critter: Prototype 0.30.1
 
-It can be taught: shortcuts ("when I say goodnight, turn on Do Not Disturb and set an alarm for 7"), names for people ("when I say Pops, I mean Dad"), and "be a bit quieter". Built on 0.29 (knows when) and 0.28 (Ears). No new brain file: brain v3 stays.
+0.30 (teaching), 0.29 (knows when) and 0.28 (Ears), now signed so they install over the A15's copy. No new brain file: brain v3 stays.
 
-## New in 0.30: teaching
+## New in 0.30.1: signed with the right key
+
+v0.28 and v0.30 from GitHub wouldn't install over the A15's Critter ("App not installed"). GitHub's build had signed them with a key it made on the spot, not Zac's Android Studio key from the repository secret: the build ignored the key file where the workflow put it. Now the build is pointed at the key directly (`CRITTER_DEBUG_KEYSTORE` in app/build.gradle.kts and fetcher/build.gradle.kts, used only on GitHub), the workflow checks that the key opens, checks both APKs carry it before making a Release, and writes the key's fingerprint and creation date in the Release notes. Nothing else changed; the test steps are under "New in 0.30" and below.
+
+Don't install v0.28 or v0.30: their APKs carry throwaway keys.
+
+## From 0.30: teaching
 
 ### Why
 

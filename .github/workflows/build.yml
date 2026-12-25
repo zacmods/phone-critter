@@ -32,19 +32,33 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The key goes to a file the build is pointed at (CRITTER_DEBUG_KEYSTORE in app/build.gradle.kts).
+      # Putting it in ~/.android wasn't enough: on GitHub's machines the build made a new key instead,
+      # so 0.28 and 0.30 were signed with throwaway keys and wouldn't install over the A15's copy.
       - name: Use the shared debug key, if there is one
         id: key
         env:
           KEYSTORE: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
-            echo "shared=yes" >> "$GITHUB_OUTPUT"
-            echo "Signing with the shared debug key."
-          else
+          if [ -z "$KEYSTORE" ]; then
             echo "::warning::No DEBUG_KEYSTORE_BASE64 secret: these APKs won't install over an Android Studio build."
+            exit 0
           fi
+          FILE="$RUNNER_TEMP/debug.keystore"
+          # Tolerates line breaks and Windows certutil's header lines in the pasted secret.
+          echo "$KEYSTORE" | tr -d '\r' | grep -v -- '-----' | tr -d ' \n' | base64 -d > "$FILE"
+          if ! keytool -list -v -keystore "$FILE" -storepass android -alias androiddebugkey > "$RUNNER_TEMP/key.txt" 2>&1; then
+            cat "$RUNNER_TEMP/key.txt"
+            echo "::error::The DEBUG_KEYSTORE_BASE64 secret isn't a debug keystore that opens with the usual password."
+            exit 1
+          fi
+          SHA=$(grep -m1 'SHA256:' "$RUNNER_TEMP/key.txt" | sed 's/.*SHA256: *//; s/://g' | tr 'a-f' 'A-F')
+          MADE=$(grep -m1 -i 'Creation date' "$RUNNER_TEMP/key.txt" | sed 's/^[^:]*: *//')
+          echo "CRITTER_DEBUG_KEYSTORE=$FILE" >> "$GITHUB_ENV"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "made=$MADE" >> "$GITHUB_OUTPUT"
+          echo "shared=yes" >> "$GITHUB_OUTPUT"
+          echo "Signing with the shared debug key, SHA-256 $SHA, made $MADE."
 
       - name: Build Critter and the Fetcher
         run: |
@@ -61,6 +75,22 @@ jobs:
           cp fetcher/build/outputs/apk/debug/*.apk "out/Critter-Fetcher-$VERSION.apk"
           ls -la out
 
+      # Both APKs must carry the shared key, or no Release is made.
+      - name: Check the APKs are signed with the shared key
+        if: steps.key.outputs.shared == 'yes'
+        env:
+          WANT: ${{ steps.key.outputs.sha }}
+        run: |
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          for apk in out/*.apk; do
+            GOT=$("$SIGNER" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | sed 's/.*: *//' | tr 'a-f' 'A-F')
+            echo "$apk: $GOT"
+            if [ "$GOT" != "$WANT" ]; then
+              echo "::error::$apk is signed with $GOT, not the shared key $WANT."
+              exit 1
+            fi
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: Critter-${{ steps.names.outputs.version }}-APKs
@@ -75,13 +105,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.names.outputs.version }}
+          KEY_SHA: ${{ steps.key.outputs.sha }}
+          KEY_MADE: ${{ steps.key.outputs.made }}
         run: |
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release v$VERSION already exists; leaving it."
           else
             gh release create "v$VERSION" out/*.apk --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "Critter $VERSION" \
-              --notes "Debug build. Test steps are in README.md under \"New in $VERSION\"."
+              --notes "Debug build. Test steps are in README.md under \"New in $VERSION\". Signed with the shared debug key: SHA-256 $KEY_SHA, made $KEY_MADE."
           fi
 
   devcheck:
