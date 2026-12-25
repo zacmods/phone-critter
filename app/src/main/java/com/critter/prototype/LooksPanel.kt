@@ -169,7 +169,7 @@ fun LooksSection(brain: CritterBrain) {
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Face(style = brain.faceStyle, state = brain.personality.face(previewState), plate = true, name = brain.name, voice = brain.personality, modifier = Modifier.size(96.dp))
+        Face(style = brain.faceStyle, state = brain.personality.face(previewState), plate = true, name = brain.name, voice = brain.personality, character = brain.character, modifier = Modifier.size(96.dp))
         Spacer(Modifier.width(12.dp))
         Column {
             Text("Face: ${brain.faceStyle.label}", style = MaterialTheme.typography.bodyLarge)

@@ -14,8 +14,8 @@ android {
         applicationId = "com.critter.prototype"
         minSdk = 29          // Android 10
         targetSdk = 35
-        versionCode = 47
-        versionName = "0.30.2"
+        versionCode = 48
+        versionName = "0.31"
     }
 
     // On GitHub, the build is handed Zac's Android Studio debug key (CRITTER_DEBUG_KEYSTORE, from the

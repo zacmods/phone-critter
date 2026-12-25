@@ -49,10 +49,12 @@ fun Face(
     name: String = "The critter",
     zoom: Float = 1f,
     voice: Personality? = null,
+    /** Its dials (0.31): when given, they set how fast the face moves and how much it smiles, in place of [voice]. */
+    character: Character? = null,
 ) {
     val pose = remember { FacePose() }
-    pose.tempo = voice?.faceTempo ?: 1f
-    pose.cheer = voice?.faceCheer ?: 1f
+    pose.tempo = character?.faceTempo ?: voice?.faceTempo ?: 1f
+    pose.cheer = character?.faceCheer ?: voice?.faceCheer ?: 1f
     // Read while drawing, so a new frame redraws the face without rebuilding the screen around it.
     var frame by remember { mutableFloatStateOf(0f) }
     val currentState by rememberUpdatedState(state)

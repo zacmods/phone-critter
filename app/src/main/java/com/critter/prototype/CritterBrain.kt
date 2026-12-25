@@ -351,9 +351,53 @@ class CritterBrain(private val prefs: CritterPrefs, private val traits: Personal
     var personality by mutableStateOf(traits.style)
         private set
 
+    /** Its dials (0.31, Character.kt). [personality] is the style nearest them. */
+    var character by mutableStateOf(traits.character)
+        private set
+
+    /** Its history of changes, newest last. */
+    var characterNotes by mutableStateOf(traits.history)
+        private set
+
     fun changePersonality(to: Personality) {
-        personality = to
         traits.style = to
+        refreshCharacter()
+    }
+
+    /** Reads the dials again: after asking ("be more playful"), and when drift may have moved them. */
+    fun refreshCharacter() {
+        traits.rollDay()
+        character = traits.character
+        personality = traits.style
+        characterNotes = traits.history
+    }
+
+    /** A touch on the home screen, counted towards drift (at most once every 20 seconds). */
+    fun notePlay() {
+        traits.notePlay()
+    }
+
+    /** Turns a dial from Controls. */
+    fun setDial(dial: Dial, value: Float) {
+        val now = character.with(dial, value)
+        traits.character = now
+        traits.anchor = traits.anchor.with(dial, value)
+        character = now
+        personality = traits.style
+    }
+
+    /** After a dial is let go in Controls: one line in the history. */
+    fun noteDialSet(dial: Dial) {
+        traits.note("You set ${dial.label.lowercase()} to ${dialPercent(character.get(dial))} in Controls.")
+        characterNotes = traits.history
+    }
+
+    /** The style picked last, which a reset goes back to. */
+    val pickedStyle: Personality get() = traits.picked
+
+    fun resetCharacter() {
+        traits.reset()
+        refreshCharacter()
     }
 
     fun changeLook(to: CritterLook) {

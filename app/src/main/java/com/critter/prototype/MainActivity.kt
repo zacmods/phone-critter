@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Shown in the Controls panel, so it's easy to tell which build is running. */
-const val PROTOTYPE_VERSION = "0.30.2"
+const val PROTOTYPE_VERSION = "0.31"
 
 /** Goes up each time the Home button is pressed while the critter's screen is up (0.25). */
 object HomePress {
@@ -350,6 +350,7 @@ fun CritterHome() {
                 bodyForm = if (brain.bodyFace) brain.form else null,
                 bodySeed = brain.roamSeed,
                 personality = brain.personality,
+                character = brain.character,
                 name = brain.name,
                 onOpenGuard = {
                     guardCheckNow = true
@@ -358,6 +359,8 @@ fun CritterHome() {
                 onClose = {
                     showFetch = false
                     brain.interact()
+                    // "Be more playful" and the like change its dials (0.31).
+                    brain.refreshCharacter()
                 },
             )
         }
@@ -542,6 +545,7 @@ private fun AwakeScreen(
         onLeave = { if (!brain.isPrivate) RoutineKeeper.onLeave(context) },
         onReturn = { _ ->
             brain.interact()
+            brain.refreshCharacter() // a new day drifts its dials a little (0.31)
             showRitual()
         },
     )
@@ -627,6 +631,7 @@ private fun AwakeScreen(
                         name = brain.name,
                         zoom = 1.3f,
                         voice = brain.personality,
+                        character = brain.character,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -671,7 +676,7 @@ private fun AwakeScreen(
                 roam,
                 enabled = visiting,
                 form = brain.shownForm,
-                temper = brain.shownForm.temper.withVoice(brain.personality, brain.roamSeed),
+                temper = brain.shownForm.temper.withCharacter(brain.character, brain.roamSeed),
                 presence = brain.presence,
                 sleepy = mood == Mood.Sleepy,
                 species = brain.body,
@@ -724,6 +729,7 @@ private fun AwakeScreen(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         Attention.touched(screenOrigin + down.position)
                         brain.interact()
+                        brain.notePlay() // counts towards drift, at most once every 20 seconds (0.31)
                     }
                 }
                 .systemBarsPadding()

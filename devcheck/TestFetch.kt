@@ -1935,6 +1935,78 @@ fun main() {
         expect("memory 7 still opens", decodeMemory(v7), m8.copy(shortcuts = emptyList(), aliases = emptyList()))
     }
 
+    // 0.31: character
+    run {
+        expect("character: each style's preset words like that style", Personality.entries.map { presetOf(it).style() }, Personality.entries.toList())
+        for (p in Personality.entries) {
+            val c = presetOf(p)
+            expect("character: ${p.label} face and voice stay close to before",
+                listOf(c.faceTempo - p.faceTempo, c.faceCheer - p.faceCheer, c.speechRate - p.speechRate, c.speechPitch - p.speechPitch)
+                    .all { kotlin.math.abs(it) < 0.08f }, true)
+        }
+        fun c(x: String) = parseCharacterAsk(x)
+        expect("character: be more playful", c("Be more playful"), CharacterAsk.Nudge(Dial.Energy, up = true))
+        expect("character: can you be a bit calmer", c("can you be a bit calmer?"), CharacterAsk.Nudge(Dial.Energy, up = false))
+        expect("character: livelier", c("be livelier please"), CharacterAsk.Nudge(Dial.Energy, up = true))
+        expect("character: drier", c("be drier"), CharacterAsk.Nudge(Dial.Wit, up = true))
+        expect("character: more sarcastic", c("be more sarcastic"), CharacterAsk.Nudge(Dial.Wit, up = true))
+        expect("character: less sarcastic", c("be less sarcastic"), CharacterAsk.Nudge(Dial.Wit, up = false))
+        expect("character: nicer", c("be nicer"), CharacterAsk.Nudge(Dial.Wit, up = false))
+        expect("character: more serious", c("I want you to be more serious"), CharacterAsk.Nudge(Dial.Wit, up = false))
+        expect("character: more curious", c("be more curious"), CharacterAsk.Nudge(Dial.Curiosity, up = true))
+        expect("character: less nosy", c("be less nosy"), CharacterAsk.Nudge(Dial.Curiosity, up = false))
+        expect("character: be yourself again", c("be yourself again"), CharacterAsk.Reset)
+        expect("character: describe yourself", c("describe yourself"), CharacterAsk.Describe)
+        expect("character: what's your personality like", c("what's your personality like?"), CharacterAsk.Describe)
+        expect("character: not these", listOf("be quieter", "calm down", "set a timer for 5 minutes", "play more music", "be careful",
+            "what's the weather", "more", "be more").mapNotNull { c(it) }, emptyList<CharacterAsk>())
+        expect("character: be quieter stays teaching", parseTeach("be quieter"), TeachAsk.Talk(more = false))
+
+        val calm = presetOf(Personality.Calm)
+        val (n1, a1) = nudge(calm, calm, Dial.Energy, up = true)!!
+        expect("nudge: moves the dial and its anchor", listOf(n1.energy, a1.energy).map { (it * 100).toInt() }, listOf(35, 35))
+        expect("nudge: at the end", nudge(calm.with(Dial.Energy, 1f), calm, Dial.Energy, up = true), null)
+        expect("nudge: nearly at the end still moves", nudge(calm.with(Dial.Energy, 0.95f), calm, Dial.Energy, up = true)?.first?.energy, 1f)
+        var twice = calm
+        repeat(3) { twice = nudge(twice, twice, Dial.Energy, true)!!.first }
+        expect("nudge: three times playful talks Bouncy", twice.style(), Personality.Bouncy)
+        expect("nudge: answer", nudgeAnswer(Dial.Energy, true, Personality.Calm, Personality.Calm), "Alright. A little more playful.")
+        expect("nudge: answer when the words change", nudgeAnswer(Dial.Energy, true, Personality.Calm, Personality.Bouncy),
+            "Okay! More playful it is! You'll hear it in how I talk, too: more like Bouncy.")
+        expect("nudge: Dry answer", nudgeAnswer(Dial.Wit, false, Personality.Dry, Personality.Dry), "Fine. More earnest. Don't get used to it.")
+        expect("nudge: at the end answer", atLimitAnswer(Dial.Energy, true), "I'm already as bouncy as I get on that one.")
+        expect("describe", describeCharacter(calm), "I'm very calm, very earnest and somewhere between content and nosy.")
+        expect("describe Dry", describeCharacter(presetOf(Personality.Dry)), "I'm somewhere between calm and bouncy, very dry and fairly nosy.")
+
+        val played = driftDay(calm, calm, DayUse(plays = 20, asks = 0))
+        expect("drift: lots of play, a little bouncier", (played.energy * 1000).toInt(), 210)
+        expect("drift: a quiet day, a little calmer", (driftDay(calm, calm, DayUse(0, 0)).energy * 1000).toInt(), 195)
+        expect("drift: an ordinary day, no change", driftDay(calm, calm, DayUse(plays = 6, asks = 5)), calm)
+        var long = calm
+        repeat(100) { long = driftDay(long, calm, DayUse(30, 0)) }
+        expect("drift: never more than 15 from where you put it", (long.energy * 100).toInt(), 35)
+        var quiet = calm
+        repeat(100) { quiet = driftDay(quiet, calm, DayUse(0, 0)) }
+        expect("drift: nor less", (quiet.energy * 100 + 0.5f).toInt(), 5)
+        expect("drift: questions, a little more curious", driftDay(calm, calm, DayUse(5, 10)).curiosity > calm.curiosity, true)
+        expect("drift: wit doesn't drift", long.wit, calm.wit)
+        expect("drift note: none yet", driftNote(calm, played), null)
+        expect("drift note: bouncier", driftNote(calm, calm.with(Dial.Energy, 0.26f))?.first, "Drifted a little bouncier: lots of play lately.")
+        expect("drift note: calmer", driftNote(calm, calm.with(Dial.Energy, 0.14f))?.first, "Drifted a little calmer: quiet days lately.")
+
+        val notes = (1..40).fold(emptyList<CharacterNote>()) { l, i -> addNote(l, i.toLong(), "note $i") }
+        expect("history: only so many", notes.size to notes.first().text, CHARACTER_NOTES_LIMIT to "note 11")
+        expect("history: saved and read", notesFromText(notesToText(notes)), notes)
+        expect("history: a line with a bar in it", notesFromText(notesToText(listOf(CharacterNote(5L, "a | b")))), listOf(CharacterNote(5L, "a | b")))
+        expect("history: asked", askedNote(Dial.Wit, up = false), "You asked me to be more earnest.")
+        val t = Temperament()
+        val bouncyT = t.withCharacter(presetOf(Personality.Bouncy), 7L)
+        val calmT = t.withCharacter(calm, 7L)
+        expect("roam: bouncier plays and moves more", bouncyT.play > calmT.play && bouncyT.pace > calmT.pace, true)
+        expect("roam: nosier is more curious", t.withCharacter(calm.with(Dial.Curiosity, 1f), 7L).curious > calmT.curious, true)
+        expect("dial percent", listOf(dialPercent(0f), dialPercent(0.355f), dialPercent(1f)), listOf(0, 35, 100))
+    }
+
     // So the JSON can be checked by another tool in Claude's workspace.
     java.io.File(System.getProperty("java.io.tmpdir"), "critter_tools.json").writeText("[" + brainTools.joinToString(",") { it.json } + "]")
     java.io.File(System.getProperty("java.io.tmpdir"), "critter_tools_v3.json").writeText("[" + brainToolsV3.joinToString(",") { it.json } + "]")

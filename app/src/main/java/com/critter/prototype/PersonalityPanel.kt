@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,4 +44,32 @@ fun PersonalitySection(brain: CritterBrain) {
             "favours. Warnings and the controls are worded the same in every style.",
         style = MaterialTheme.typography.bodySmall,
     )
+
+    // From 0.31: the dials. A style is where they start; asking and use move them.
+    Text("Dials", style = MaterialTheme.typography.bodyLarge)
+    for (dial in Dial.entries) {
+        Text("${dial.label}: ${dialPercent(brain.character.get(dial))}  (${dial.low} to ${dial.high})", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = brain.character.get(dial),
+            onValueChange = { brain.setDial(dial, it) },
+            onValueChangeFinished = { brain.noteDialSet(dial) },
+        )
+    }
+    Text(
+        describeCharacter(brain.character) + " Its words follow whichever style is nearest; its face, voice and " +
+            "wandering follow the dials. You can also ask: \"be more playful\", \"be more serious\", \"be more curious\". " +
+            "With use it drifts a little (lots of play makes it bouncier, quiet days calmer), but never more than 15 from where you put it.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedButton(onClick = { brain.resetCharacter() }) { Text("Back to ${brain.pickedStyle.label}") }
+
+    // What changed, and why, newest first.
+    val notes = brain.characterNotes.reversed()
+    if (notes.isNotEmpty()) {
+        Text("How it's changed", style = MaterialTheme.typography.bodyLarge)
+        val stamp = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())
+        for (note in notes.take(12)) {
+            Text("${stamp.format(java.util.Date(note.at))}: ${note.text}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

@@ -95,6 +95,7 @@ fun FetchPanel(
     showFace: Boolean,
     learn: Boolean,
     personality: Personality,
+    character: Character? = null,
     name: String,
     onOpenGuard: () -> Unit,
     onClose: () -> Unit,
@@ -419,7 +420,7 @@ fun FetchPanel(
                         if (showFace && faceShown > 0.01f) {
                             val m = Modifier.fillMaxSize().graphicsLayer { alpha = faceShown; scaleX = 0.92f + 0.08f * faceShown; scaleY = 0.92f + 0.08f * faceShown }
                             if (bodyForm != null) BodyFace(bodyForm, faceState, bodySeed, m)
-                            else Face(style = faceStyle, state = faceState, name = name, zoom = 1.3f, voice = personality, modifier = m)
+                            else Face(style = faceStyle, state = faceState, name = name, zoom = 1.3f, voice = personality, character = character, modifier = m)
                         }
                     }
                 }

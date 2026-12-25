@@ -175,9 +175,10 @@ object Voice {
             val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
             // Its personality sets how fast and how high it speaks.
             appContext?.let { app ->
-                val style = PersonalityStore(app).style
-                voice.setSpeechRate(style.speechRate)
-                voice.setPitch(style.speechPitch)
+                // From 0.31 its dials set them smoothly.
+                val character = PersonalityStore(app).character
+                voice.setSpeechRate(character.speechRate)
+                voice.setPitch(character.speechPitch)
             }
             dipOthers(kind)
             voice.speak(line, TextToSpeech.QUEUE_ADD, params, "critter-$spoken")

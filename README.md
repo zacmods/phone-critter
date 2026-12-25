@@ -1,8 +1,45 @@
-# Critter: Prototype 0.30.2
+# Critter: Prototype 0.31
 
-0.30 (teaching), 0.29 (knows when) and 0.28 (Ears), signed to install over the A15's copy. No new brain file: brain v3 stays.
+Its personality as three dials (energy, wit, curiosity) that asking turns, use drifts a little, and Controls shows with a history. Built on 0.30.2. No new brain file: brain v3 stays.
 
-## New in 0.30.2: "good night" is "goodnight"
+## New in 0.31: character
+
+### Why
+
+The roadmap's "Has a personality the owner can adjust by asking" and the plan's item 5: personality as dials, adjusting by asking, slow drift, history. The concept doc has said since Nov 11 that personality "starts from a style the owner picks, drifts slowly with use, and can be reset"; until now it was three fixed styles.
+
+### What changed
+
+- **Three dials**, each 0 to 100: **energy** (calm to bouncy), **wit** (earnest to dry) and **curiosity** (content to nosy). Calm, Bouncy and Dry are now starting points on them; picking one puts the dials there.
+  - Its **face** (how fast it moves, how much it smiles), its **voice** (speed and pitch) and how it **wanders** follow the dials smoothly. At each style's starting point they're within a hair of how that style was before.
+  - Its **words** use whichever of the three styles the dials are nearest, so a calm critter asked to be more playful three times starts talking the Bouncy way, and says so.
+- **Asking turns a dial** by 15: "be more playful", "be calmer", "be drier" / "be more sarcastic", "be more serious" / "be nicer" / "be less sarcastic", "be more curious", "be less nosy". "Be yourself again" goes back to the style picked. "Describe yourself": "I'm fairly calm, very earnest and somewhere between content and nosy." ("Be quieter" still changes how much it talks; "calm down" isn't a dial, since that's for the moment.)
+- **Slow drift.** Each day: lots of play on its home screen (15 or more moments, counted at most once every 20 seconds) makes it 1 bouncier; a quiet day (2 or fewer moments and 2 or fewer requests) makes it half a point calmer; lots of questions (8 or more) makes it half a point more curious. Days the app isn't opened count as quiet, up to a week. Drift never takes a dial more than 15 from where you put it; asking moves where that is. Wit doesn't drift.
+- **Controls → Personality** has the dials as sliders, a line describing it, Back to (the style picked), and "How it's changed": what was asked, set or picked, and when drift moved it noticeably (5 or more).
+- Kept in its own small file, as the style always was (PersonalityStore.kt). An install from before starts with the dials at its style's point, so nothing changes until you ask or it drifts.
+
+### Test steps (on the A15 or the emulator, never the Note 10+)
+
+1. Install. Controls → For testing should say "Prototype 0.31". Controls → Personality should show three dials at the style's point.
+2. "Describe yourself."
+3. "Be more playful" a few times. Watch the face get quicker, and the words turn Bouncy on the third time (from Calm). "Hear it" in Controls → Personality: the voice should be a little higher and quicker.
+4. "Be yourself again." The dials go back.
+5. Move a slider and let go: "How it's changed" gets a line.
+6. Over the next days, whatever drift happens shows up in "How it's changed".
+
+### What I'm unsure of
+
+- **How fast it drifts** is a guess: at most about 15 days of lots of play to reach the edge. Tell me if it's too slow to notice or too quick.
+- **What counts as play** is any touch on its home screen, at most once every 20 seconds, which includes opening pinned apps from there.
+
+### How it works
+
+- `Character.kt` (new, pure Kotlin with tests): `Character` (the dials), `presetOf()`, `style()` (nearest style), `faceTempo` and friends, `Temperament.withCharacter()`, `parseCharacterAsk()`, `nudge()`, `nudgeAnswer()`, `describeCharacter()`, `driftDay()`, `driftNote()`, and the history (`CharacterNote`, `notesToText()`).
+- `PersonalityStore.kt`: the dials, their anchor, today's use (`notePlay()`, `noteAsk()`, `rollDay()`) and the history. `style` is now the style nearest the dials; setting it puts them at its point.
+- `CritterBrain.kt`: `character`, `characterNotes`, `refreshCharacter()`, `setDial()`, `resetCharacter()`. `MainActivity.kt`: touches count as play; the face and the roaming take the dials; the dials are read again when the ask bar closes and when the home screen comes back. `FaceView.kt`, `FetchPanel.kt`, `LooksPanel.kt`, `Voice.kt`: the dials set the face and voice. `FetchActions.kt`: `replyCharacter()`, and each request counts towards drift. `PersonalityPanel.kt`: the dials, Back to, and the history.
+- devcheck: `Character.kt` joins the logic tests, with 44 new checks; a stand-in for Material's `Slider`.
+
+## From 0.30.2: "good night" is "goodnight"
 
 On the A15 (Dec 24, 2026) a goodnight shortcut was taught, but saying "goodnight" got "I don't know how to fetch goodnight". Speech can hear it as "good night", "goodnight" or "Good-night!", and the shortcut's words had to match exactly. Now a shortcut's words are compared as letters and digits only, without spaces (`triggerKey()` in Teach.kt), so they all match, and a shortcut already taught starts working with no need to teach it again. 4 new checks.
 

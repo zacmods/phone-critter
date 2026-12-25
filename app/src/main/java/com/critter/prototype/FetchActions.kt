@@ -351,7 +351,9 @@ private fun dontKnow(context: Context, text: String, say: String = CANT_FETCH) =
  */
 fun resolveFetch(context: Context, text: String, apps: List<AppTarget>): FetchReply {
     // Its personality words the reply (Personality.kt). What it does is the same in every style.
-    val voice = PersonalityStore(context).style
+    val store = PersonalityStore(context)
+    store.noteAsk() // counts towards drift (0.31)
+    val voice = store.style
     val reply = resolvePlain(context, text, apps, voice)
     return reply.saying(inVoice(voice, reply.say))
 }
@@ -366,6 +368,7 @@ private fun resolvePlain(context: Context, text: String, apps: List<AppTarget>, 
     if (!inShortcut) {
         parseTeach(text)?.let { ask -> replyTeach(context, ask, memory)?.let { return it } }
         shortcutFor(text, memory.shortcuts)?.let { return runShortcut(context, it, apps, voice) }
+        parseCharacterAsk(text)?.let { return replyCharacter(context, it) }
     }
     // Names it was taught. Not inside "remember...", which keeps your own words.
     val asked = if (memory.aliases.isEmpty() || parseMemoryAsk(text) is MemoryAsk.Remember) text else withAliases(text, memory.aliases)
@@ -860,5 +863,24 @@ private fun runShortcut(context: Context, shortcut: Shortcut, apps: List<AppTarg
             }
         }
         Did(says.joinToString(" ").ifBlank { "Done." })
+    }
+}
+
+// ---- Character (0.31) ----
+
+/** "Be more playful", "be yourself again", "describe yourself". */
+private fun replyCharacter(context: Context, ask: CharacterAsk): FetchReply {
+    val store = PersonalityStore(context)
+    return when (ask) {
+        is CharacterAsk.Nudge -> {
+            val before = store.style
+            if (store.nudge(ask.dial, ask.up)) FetchReply(nudgeAnswer(ask.dial, ask.up, before, store.style))
+            else FetchReply(atLimitAnswer(ask.dial, ask.up))
+        }
+        CharacterAsk.Reset -> {
+            store.reset()
+            FetchReply("Okay. Back to ${store.picked.label}, the way you picked me.")
+        }
+        CharacterAsk.Describe -> FetchReply(describeCharacter(store.character))
     }
 }
